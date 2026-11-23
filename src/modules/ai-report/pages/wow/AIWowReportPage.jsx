@@ -1,6 +1,6 @@
-import { useState, useCallback, useMemo, useEffect } from "react";
+import { useState, useCallback, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { AlertCircle, Clock, Filter, ChevronDown } from "lucide-react";
+import { AlertCircle, Filter, ChevronDown } from "lucide-react";
 
 import AIReportLayout from "../AIReportLayout";
 import AiPageHeader from "../../components/common/AiPageHeader";

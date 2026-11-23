@@ -61,6 +61,7 @@ test("Phase 4 useUsVisaAiInsights.js enforces read-only GETs, snapshot-before-in
 
 test("Phase 4 AiInsightCard.jsx renders Contract v3 findings, resolved_evidence, and Generate/Regenerate controls", async () => {
   const src = await read("src/modules/ai-report/components/common/AiInsightCard.jsx");
+  const utilsSrc = await read("src/modules/ai-report/utils/aiInsightCardUtils.js");
   assert.ok(src.includes("Generate AI Insight"));
   assert.ok(src.includes("Regenerate AI Insight"));
   assert.ok(src.includes("resolved_evidence"));
@@ -75,14 +76,14 @@ test("Phase 4 AiInsightCard.jsx renders Contract v3 findings, resolved_evidence,
   assert.ok(src.includes("Reference Date:"));
   assert.ok(src.includes("Verified boundaries unavailable"));
   assert.ok(src.includes("Attainment: Not Evaluated"));
-  assert.ok(src.includes("export function deduplicateInsightNotices"));
+  assert.ok(utilsSrc.includes("export function deduplicateInsightNotices"));
   assert.ok(src.includes("deduplicatedNotices.dataQualityWarnings"));
   assert.ok(src.includes("deduplicatedNotices.overallLimitations"));
-  assert.ok(src.includes("export function condenseToSentences"));
+  assert.ok(utilsSrc.includes("export function condenseToSentences"));
   assert.ok(src.includes("View Full Analysis"));
   assert.ok(src.includes("Hide Full Analysis"));
   assert.ok(src.includes("Limitations &amp; Data Quality"));
-  assert.ok(src.includes("export function extractVerifiedCallsVolumeMetrics"));
+  assert.ok(utilsSrc.includes("export function extractVerifiedCallsVolumeMetrics"));
   assert.ok(src.includes("Verified Calls Volume"));
   assert.ok(src.includes("Verified operational volumes · No approved targets"));
   assert.ok(src.includes("Verified call-volume metrics are unavailable for this snapshot."));

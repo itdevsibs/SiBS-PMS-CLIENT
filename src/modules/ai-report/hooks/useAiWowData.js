@@ -57,13 +57,21 @@ export function useAiWowData(initialSection = "") {
       };
     });
   }, []);
-  const [activeSection, setActiveSection] = useState(initialSection);
+  const [sectionOverride, setSectionOverride] = useState({
+    base: initialSection,
+    value: initialSection,
+  });
+  const activeSection =
+    sectionOverride.base === initialSection ? sectionOverride.value : initialSection;
+  const setActiveSection = useCallback(
+    (next) => {
+      setSectionOverride({ base: initialSection, value: next });
+    },
+    [initialSection],
+  );
 
-  useEffect(() => {
-    setActiveSection(initialSection);
-  }, [initialSection]);
-
-  const [loading, setLoading] = useState(false);
+  const [manualLoading, setManualLoading] = useState(false);
+  const [loadedKey, setLoadedKey] = useState(null);
   const [error, setError] = useState(null);
 
   const [callKpiData, setCallKpiData] = useState(null);
@@ -105,91 +113,115 @@ export function useAiWowData(initialSection = "") {
     return p;
   }, []);
 
+  const requestKey = useMemo(
+    () =>
+      JSON.stringify({
+        section: activeSection.toLowerCase(),
+        params: buildParams(filters),
+      }),
+    [activeSection, filters, buildParams],
+  );
+
+  const runFetch = useCallback(
+    async (isCancelled = () => false) => {
+      const currentRequestId = ++requestIdRef.current;
+      const params = buildParams(filters);
+
+      try {
+        const promises = [];
+        const section = activeSection.toLowerCase();
+
+        // Fetch calls if all or calls
+        if (!section || section === "calls") {
+          promises.push(
+            fetchAiCallKpis(params).then((res) => {
+              if (isCancelled() || currentRequestId !== requestIdRef.current) return;
+              if (res.success) setCallKpiData(res.data);
+              else {
+                setCallKpiData(null);
+                setError(res.error);
+              }
+            }),
+          );
+        }
+
+        // Fetch emails if all or emails
+        if (!section || section === "emails") {
+          promises.push(
+            fetchAiEmailKpis(params).then((res) => {
+              if (isCancelled() || currentRequestId !== requestIdRef.current) return;
+              if (res.success) setEmailKpiData(res.data);
+              else {
+                setEmailKpiData(null);
+                setError((prev) => prev || res.error);
+              }
+            }),
+          );
+        }
+
+        // Fetch QA if all or qa
+        if (!section || section === "qa") {
+          promises.push(
+            fetchAiQualityAuditKpis(params).then((res) => {
+              if (isCancelled() || currentRequestId !== requestIdRef.current) return;
+              if (res.success) setQaKpiData(res.data);
+              else {
+                setQaKpiData(null);
+                setError((prev) => prev || res.error);
+              }
+            }),
+          );
+        }
+
+        // Fetch occupancy if all or occupancy
+        if (!section || section === "occupancy") {
+          promises.push(
+            fetchAiOccupancyKpis(params).then((res) => {
+              if (isCancelled() || currentRequestId !== requestIdRef.current) return;
+              if (res.success) setOccupancyKpiData(res.data);
+              else {
+                setOccupancyKpiData(null);
+                setError((prev) => prev || res.error);
+              }
+            }),
+          );
+        }
+
+        await Promise.all(promises);
+      } catch (err) {
+        if (!isCancelled() && currentRequestId === requestIdRef.current) {
+          setError(err?.message || "Failed to load AI WoW report data");
+        }
+      } finally {
+        if (!isCancelled() && currentRequestId === requestIdRef.current) {
+          setLoadedKey(requestKey);
+        }
+      }
+    },
+    [activeSection, filters, buildParams, requestKey],
+  );
+
   const refreshData = useCallback(async () => {
-    const currentRequestId = ++requestIdRef.current;
-    setLoading(true);
+    setManualLoading(true);
     setError(null);
-    const params = buildParams(filters);
-
     try {
-      const promises = [];
-      const section = activeSection.toLowerCase();
-
-      // Fetch calls if all or calls
-      if (!section || section === "calls") {
-        promises.push(
-          fetchAiCallKpis(params).then((res) => {
-            if (currentRequestId !== requestIdRef.current) return;
-            if (res.success) setCallKpiData(res.data);
-            else {
-              setCallKpiData(null);
-              setError(res.error);
-            }
-          }),
-        );
-      }
-
-      // Fetch emails if all or emails
-      if (!section || section === "emails") {
-        promises.push(
-          fetchAiEmailKpis(params).then((res) => {
-            if (currentRequestId !== requestIdRef.current) return;
-            if (res.success) setEmailKpiData(res.data);
-            else {
-              setEmailKpiData(null);
-              setError((prev) => prev || res.error);
-            }
-          }),
-        );
-      }
-
-      // Fetch QA if all or qa
-      if (!section || section === "qa") {
-        promises.push(
-          fetchAiQualityAuditKpis(params).then((res) => {
-            if (currentRequestId !== requestIdRef.current) return;
-            if (res.success) setQaKpiData(res.data);
-            else {
-              setQaKpiData(null);
-              setError((prev) => prev || res.error);
-            }
-          }),
-        );
-      }
-
-      // Fetch occupancy if all or occupancy
-      if (!section || section === "occupancy") {
-        promises.push(
-          fetchAiOccupancyKpis(params).then((res) => {
-            if (currentRequestId !== requestIdRef.current) return;
-            if (res.success) setOccupancyKpiData(res.data);
-            else {
-              setOccupancyKpiData(null);
-              setError((prev) => prev || res.error);
-            }
-          }),
-        );
-      }
-
-      await Promise.all(promises);
-    } catch (err) {
-      if (currentRequestId === requestIdRef.current) {
-        setError(err?.message || "Failed to load AI WoW report data");
-      }
+      await runFetch();
     } finally {
-      if (currentRequestId === requestIdRef.current) {
-        setLoading(false);
-      }
+      setManualLoading(false);
     }
-  }, [activeSection, filters, buildParams]);
+  }, [runFetch]);
 
   useEffect(() => {
-    refreshData();
-  }, [refreshData]);
+    let cancelled = false;
+    runFetch(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
+  }, [runFetch]);
 
-  // Auto-sync backend-resolved referenceDate when empty so dashboard and Hermes align immediately
-  useEffect(() => {
-    if (filters.period === "custom" || filters.referenceDate) return;
+  // Derive backend-resolved referenceDate when empty so dashboard and Hermes align immediately
+  const effectiveFilters = useMemo(() => {
+    if (filters.period === "custom" || filters.referenceDate) return filters;
     const resolvedRef =
       callKpiData?.filters?.referenceDate ||
       emailKpiData?.filters?.referenceDate ||
@@ -197,14 +229,8 @@ export function useAiWowData(initialSection = "") {
       occupancyKpiData?.occupancy?.filters?.referenceDate ||
       occupancyKpiData?.merged?.filters?.referenceDate ||
       "";
-    if (resolvedRef) {
-      setFiltersState((prev) =>
-        prev.referenceDate || prev.period === "custom"
-          ? prev
-          : { ...prev, referenceDate: resolvedRef },
-      );
-    }
-  }, [filters.period, filters.referenceDate, callKpiData, emailKpiData, qaKpiData, occupancyKpiData]);
+    return resolvedRef ? { ...filters, referenceDate: resolvedRef } : filters;
+  }, [filters, callKpiData, emailKpiData, qaKpiData, occupancyKpiData]);
 
   // Dynamic filter options based on selection
   const taskOrderOptions = useMemo(
@@ -223,11 +249,11 @@ export function useAiWowData(initialSection = "") {
   );
 
   return {
-    filters,
+    filters: effectiveFilters,
     setFilters,
     activeSection,
     setActiveSection,
-    loading,
+    loading: manualLoading || loadedKey !== requestKey,
     error,
     callKpiData,
     emailKpiData,

@@ -12,38 +12,61 @@ import {
 
 export function useAiOccupancyData() {
   const [data, setData] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [manualLoading, setManualLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(null);
+  const requestIdRef = useRef(0);
 
-  const refreshOccupancy = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchAiOccupancyData();
-      if (res.success) {
-        setData(res.data);
-      } else {
-        setError(res.error);
-      }
-    } catch (err) {
-      setError(err?.message || "Failed to load occupancy data");
-    } finally {
-      setLoading(false);
-    }
+  const runFetch = useCallback((isCancelled = () => false) => {
+    const currentRequestId = ++requestIdRef.current;
+    return fetchAiOccupancyData()
+      .then((res) => {
+        if (isCancelled() || currentRequestId !== requestIdRef.current) return;
+        if (res.success) {
+          setData(res.data);
+          setError(null);
+        } else {
+          setError(res.error);
+        }
+      })
+      .catch((err) => {
+        if (isCancelled() || currentRequestId !== requestIdRef.current) return;
+        setError(err?.message || "Failed to load occupancy data");
+      })
+      .finally(() => {
+        if (!isCancelled() && currentRequestId === requestIdRef.current) {
+          setLoaded(true);
+        }
+      });
   }, []);
 
-  useEffect(() => {
-    refreshOccupancy();
-  }, [refreshOccupancy]);
+  const refreshOccupancy = useCallback(async () => {
+    setManualLoading(true);
+    setError(null);
+    try {
+      await runFetch();
+    } finally {
+      setManualLoading(false);
+    }
+  }, [runFetch]);
 
-  return { data, loading, error, refreshOccupancy };
+  useEffect(() => {
+    let cancelled = false;
+    runFetch(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
+  }, [runFetch]);
+
+  return { data, loading: manualLoading || !loaded, error, refreshOccupancy };
 }
 
 export function useAiAttendanceData() {
   const [data, setData] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, limit: 15, total: 0 });
   const [summary, setSummary] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [manualLoading, setManualLoading] = useState(false);
+  const [loadedKey, setLoadedKey] = useState(null);
   const [error, setError] = useState(null);
 
   const [date, setDate] = useState(() => {
@@ -56,49 +79,89 @@ export function useAiAttendanceData() {
 
   const [accountsList, setAccountsList] = useState([]);
   const [statusList, setStatusList] = useState([]);
+  const requestIdRef = useRef(0);
 
   useEffect(() => {
-    fetchAiAttendanceAccounts().then(setAccountsList);
-    fetchAiAttendanceStatus().then(setStatusList);
+    let cancelled = false;
+    fetchAiAttendanceAccounts().then((res) => {
+      if (!cancelled) setAccountsList(res);
+    });
+    fetchAiAttendanceStatus().then((res) => {
+      if (!cancelled) setStatusList(res);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const refreshAttendance = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchAiAttendanceSheet({
+  const requestKey = JSON.stringify({
+    date,
+    page: pagination.page,
+    limit: pagination.limit,
+    search,
+    account,
+    status,
+  });
+
+  const runFetch = useCallback(
+    (isCancelled = () => false) => {
+      const currentRequestId = ++requestIdRef.current;
+      return fetchAiAttendanceSheet({
         date,
         page: pagination.page,
         limit: pagination.limit,
         search,
         account: account !== "all" ? account : undefined,
         status: status !== "all" ? status : undefined,
-      });
+      })
+        .then((res) => {
+          if (isCancelled() || currentRequestId !== requestIdRef.current) return;
+          if (res.success) {
+            setData(res.data);
+            setError(null);
+            if (res.pagination) setPagination(res.pagination);
+            if (res.summary) setSummary(res.summary);
+          } else {
+            setError(res.error);
+          }
+        })
+        .catch((err) => {
+          if (isCancelled() || currentRequestId !== requestIdRef.current) return;
+          setError(err?.message || "Failed to load attendance data");
+        })
+        .finally(() => {
+          if (!isCancelled() && currentRequestId === requestIdRef.current) {
+            setLoadedKey(requestKey);
+          }
+        });
+    },
+    [date, pagination.page, pagination.limit, search, account, status, requestKey],
+  );
 
-      if (res.success) {
-        setData(res.data);
-        if (res.pagination) setPagination(res.pagination);
-        if (res.summary) setSummary(res.summary);
-      } else {
-        setError(res.error);
-      }
-    } catch (err) {
-      setError(err?.message || "Failed to load attendance data");
+  const refreshAttendance = useCallback(async () => {
+    setManualLoading(true);
+    setError(null);
+    try {
+      await runFetch();
     } finally {
-      setLoading(false);
+      setManualLoading(false);
     }
-  }, [date, pagination.page, pagination.limit, search, account, status]);
+  }, [runFetch]);
 
   useEffect(() => {
-    refreshAttendance();
-  }, [refreshAttendance]);
+    let cancelled = false;
+    runFetch(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
+  }, [runFetch]);
 
   return {
     data,
     pagination,
     setPagination,
     summary,
-    loading,
+    loading: manualLoading || loadedKey !== requestKey,
     error,
     date,
     setDate,
@@ -118,7 +181,8 @@ export function useAiCallsReportData() {
   const [data, setData] = useState([]);
   const [summary, setSummary] = useState(null);
   const [pagination, setPagination] = useState({ page: 1, limit: 15, total: 0 });
-  const [loading, setLoading] = useState(true);
+  const [manualLoading, setManualLoading] = useState(false);
+  const [loadedKey, setLoadedKey] = useState(null);
   const [error, setError] = useState(null);
 
   const [date, setDate] = useState(() => {
@@ -129,48 +193,86 @@ export function useAiCallsReportData() {
   const [source, setSource] = useState("us-visa");
   const [taskOrder, setTaskOrder] = useState("all");
   const [skillsList, setSkillsList] = useState([]);
+  const requestIdRef = useRef(0);
 
   useEffect(() => {
-    fetchAiCallsReportSkills().then(setSkillsList);
+    let cancelled = false;
+    fetchAiCallsReportSkills().then((res) => {
+      if (!cancelled) setSkillsList(res);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const refreshCallsReport = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchAiCallsReport({
+  const requestKey = JSON.stringify({
+    date,
+    page: pagination.page,
+    limit: pagination.limit,
+    search,
+    source,
+    taskOrder,
+  });
+
+  const runFetch = useCallback(
+    (isCancelled = () => false) => {
+      const currentRequestId = ++requestIdRef.current;
+      return fetchAiCallsReport({
         date,
         page: pagination.page,
         limit: pagination.limit,
         search,
         source,
         taskOrder: taskOrder !== "all" ? taskOrder : undefined,
-      });
+      })
+        .then((res) => {
+          if (isCancelled() || currentRequestId !== requestIdRef.current) return;
+          if (res.success) {
+            setData(res.data);
+            setError(null);
+            if (res.summary) setSummary(res.summary);
+            if (res.pagination) setPagination(res.pagination);
+          } else {
+            setError(res.error);
+          }
+        })
+        .catch((err) => {
+          if (isCancelled() || currentRequestId !== requestIdRef.current) return;
+          setError(err?.message || "Failed to load calls report");
+        })
+        .finally(() => {
+          if (!isCancelled() && currentRequestId === requestIdRef.current) {
+            setLoadedKey(requestKey);
+          }
+        });
+    },
+    [date, pagination.page, pagination.limit, search, source, taskOrder, requestKey],
+  );
 
-      if (res.success) {
-        setData(res.data);
-        if (res.summary) setSummary(res.summary);
-        if (res.pagination) setPagination(res.pagination);
-      } else {
-        setError(res.error);
-      }
-    } catch (err) {
-      setError(err?.message || "Failed to load calls report");
+  const refreshCallsReport = useCallback(async () => {
+    setManualLoading(true);
+    setError(null);
+    try {
+      await runFetch();
     } finally {
-      setLoading(false);
+      setManualLoading(false);
     }
-  }, [date, pagination.page, pagination.limit, search, source, taskOrder]);
+  }, [runFetch]);
 
   useEffect(() => {
-    refreshCallsReport();
-  }, [refreshCallsReport]);
+    let cancelled = false;
+    runFetch(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
+  }, [runFetch]);
 
   return {
     data,
     summary,
     pagination,
     setPagination,
-    loading,
+    loading: manualLoading || loadedKey !== requestKey,
     error,
     date,
     setDate,
@@ -189,7 +291,8 @@ export function useAiChatReportData() {
   const [data, setData] = useState([]);
   const [summary, setSummary] = useState(null);
   const [pagination, setPagination] = useState({ page: 1, limit: 15, total: 0 });
-  const [loading, setLoading] = useState(true);
+  const [manualLoading, setManualLoading] = useState(false);
+  const [loadedKey, setLoadedKey] = useState(null);
   const [error, setError] = useState(null);
 
   const [date, setDate] = useState(() => {
@@ -203,59 +306,91 @@ export function useAiChatReportData() {
   const requestIdRef = useRef(0);
 
   useEffect(() => {
-    fetchAiChatSkills().then(setSkillsList);
+    let cancelled = false;
+    fetchAiChatSkills().then((res) => {
+      if (!cancelled) setSkillsList(res);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const refreshChatReport = useCallback(async () => {
-    const currentRequestId = ++requestIdRef.current;
-    setLoading(true);
-    setError(null);
-    try {
+  const requestKey = JSON.stringify({
+    date,
+    page: pagination.page,
+    limit: pagination.limit,
+    search,
+    source,
+    taskOrder,
+  });
+
+  const runFetch = useCallback(
+    (isCancelled = () => false) => {
+      const currentRequestId = ++requestIdRef.current;
       const normalizedSource =
         !source || source.toLowerCase() === "us-visa" || source.toLowerCase() === "us_visa" || source.toLowerCase() === "all"
           ? "US_VISA"
           : source.toUpperCase();
-      const res = await fetchAiChatReport({
+      return fetchAiChatReport({
         date,
         page: pagination.page,
         limit: pagination.limit,
         search,
         sourceSystem: normalizedSource,
         taskOrder: taskOrder !== "all" ? taskOrder : undefined,
-      });
+      })
+        .then((res) => {
+          if (isCancelled() || currentRequestId !== requestIdRef.current) return;
+          if (res.success) {
+            setData(Array.isArray(res.data) ? res.data : []);
+            setSummary(res.summary || null);
+            setError(null);
+            if (res.pagination) setPagination(res.pagination);
+          } else {
+            setData([]);
+            setSummary(null);
+            setError(res.error);
+          }
+        })
+        .catch((err) => {
+          if (isCancelled() || currentRequestId !== requestIdRef.current) return;
+          setData([]);
+          setSummary(null);
+          setError(err?.message || "Failed to load chat report");
+        })
+        .finally(() => {
+          if (!isCancelled() && currentRequestId === requestIdRef.current) {
+            setLoadedKey(requestKey);
+          }
+        });
+    },
+    [date, pagination.page, pagination.limit, search, source, taskOrder, requestKey],
+  );
 
-      if (currentRequestId !== requestIdRef.current) return;
-      if (res.success) {
-        setData(Array.isArray(res.data) ? res.data : []);
-        setSummary(res.summary || null);
-        if (res.pagination) setPagination(res.pagination);
-      } else {
-        setData([]);
-        setSummary(null);
-        setError(res.error);
-      }
-    } catch (err) {
-      if (currentRequestId !== requestIdRef.current) return;
-      setData([]);
-      setSummary(null);
-      setError(err?.message || "Failed to load chat report");
+  const refreshChatReport = useCallback(async () => {
+    setManualLoading(true);
+    setError(null);
+    try {
+      await runFetch();
     } finally {
-      if (currentRequestId === requestIdRef.current) {
-        setLoading(false);
-      }
+      setManualLoading(false);
     }
-  }, [date, pagination.page, pagination.limit, search, source, taskOrder]);
+  }, [runFetch]);
 
   useEffect(() => {
-    refreshChatReport();
-  }, [refreshChatReport]);
+    let cancelled = false;
+    runFetch(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
+  }, [runFetch]);
 
   return {
     data,
     summary,
     pagination,
     setPagination,
-    loading,
+    loading: manualLoading || loadedKey !== requestKey,
     error,
     date,
     setDate,

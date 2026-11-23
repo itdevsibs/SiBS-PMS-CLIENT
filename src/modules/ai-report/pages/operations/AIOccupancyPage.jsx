@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Users, TrendingUp, Headphones, PhoneCall, AlertCircle, Clock } from "lucide-react";
+import { Users, TrendingUp, Headphones, Clock } from "lucide-react";
 
 import AIReportLayout from "../AIReportLayout";
 import AiPageHeader from "../../components/common/AiPageHeader";
@@ -9,7 +9,7 @@ import { useAiOccupancyData } from "../../hooks/useAiOperationsData";
 import OccupancyTable from "@/components/modules/occupancy/OccupancyTable";
 
 export default function AIOccupancyPage() {
-  const { data, loading, error, refreshOccupancy } = useAiOccupancyData();
+  const { data, loading, refreshOccupancy } = useAiOccupancyData();
   const [activeRecords, setActiveRecords] = useState([]);
 
   // Compute summary metrics safely

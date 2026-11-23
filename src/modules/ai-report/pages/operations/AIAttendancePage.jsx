@@ -1,5 +1,4 @@
-import { useMemo } from "react";
-import { CalendarDays, Clock, CheckCircle2, AlertCircle, Search, Users, Shield } from "lucide-react";
+import { Clock, CheckCircle2, AlertCircle, Search, Users, Shield } from "lucide-react";
 
 import AIReportLayout from "../AIReportLayout";
 import AiPageHeader from "../../components/common/AiPageHeader";
@@ -16,7 +15,6 @@ export default function AIAttendancePage() {
     setPagination,
     summary,
     loading,
-    error,
     date,
     setDate,
     search,
@@ -204,7 +202,6 @@ export default function AIAttendancePage() {
                     const statusStr = String(record.status || "Present");
                     const isPresent = statusStr.toLowerCase().includes("present");
                     const isLate = statusStr.toLowerCase().includes("late");
-                    const isAbsent = statusStr.toLowerCase().includes("absent");
 
                     return (
                       <tr key={record.id || idx} className="hover:bg-slate-50/60 transition-colors">

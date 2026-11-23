@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { MessageCircle, MessageSquareCheck, MessageSquareOff, Percent, Clock, Search, Shield } from "lucide-react";
+import { MessageCircle, MessageSquareCheck, MessageSquareOff, Percent, Search, Shield } from "lucide-react";
 
 import AIReportLayout from "../AIReportLayout";
 import AiPageHeader from "../../components/common/AiPageHeader";
@@ -17,16 +17,13 @@ export default function AIChatReportsPage() {
     pagination,
     setPagination,
     loading,
-    error,
     date,
     setDate,
     search,
     setSearch,
     source,
-    setSource,
     taskOrder,
     setTaskOrder,
-    skillsList,
     refreshChatReport,
   } = useAiChatReportData();
 

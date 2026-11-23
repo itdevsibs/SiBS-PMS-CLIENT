@@ -1,5 +1,4 @@
-import { useMemo } from "react";
-import { PhoneCall, PhoneIncoming, PhoneOff, Percent, Clock, Search, Shield } from "lucide-react";
+import { PhoneCall, PhoneIncoming, PhoneOff, Percent, Search, Shield } from "lucide-react";
 
 import AIReportLayout from "../AIReportLayout";
 import AiPageHeader from "../../components/common/AiPageHeader";
@@ -16,16 +15,12 @@ export default function AICallsReportPage() {
     pagination,
     setPagination,
     loading,
-    error,
     date,
     setDate,
     search,
     setSearch,
-    source,
-    setSource,
     taskOrder,
     setTaskOrder,
-    skillsList,
     refreshCallsReport,
   } = useAiCallsReportData();
 

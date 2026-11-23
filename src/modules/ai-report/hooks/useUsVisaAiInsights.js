@@ -311,7 +311,9 @@ export function useUsVisaAiInsights({
               canGenerateInsights: afterFailRes.canGenerateInsights !== false,
             }));
           }
-        } catch {}
+        } catch {
+          // Best-effort refresh after job failure; retain existing job error message.
+        }
         return insPoll.job;
       }
 
