@@ -6,6 +6,7 @@ import AiPageHeader from "../../components/common/AiPageHeader";
 import AiInsightCard from "../../components/common/AiInsightCard";
 import AiEmptyState from "../../components/common/AiEmptyState";
 import { useAiChatReportData } from "../../hooks/useAiOperationsData";
+import useUsVisaAiInsights from "../../hooks/useUsVisaAiInsights";
 import TablePagination from "@/components/common/tables/TablePagination";
 import DatePicker from "@/components/common/filters/DatePicker";
 
@@ -29,10 +30,55 @@ export default function AIChatReportsPage() {
     refreshChatReport,
   } = useAiChatReportData();
 
-  const totalOffered = summary?.offeredChats ?? data.reduce((acc, r) => acc + Number(r.offered_chats || r.offered || 0), 0);
-  const totalHandled = summary?.handledChats ?? data.reduce((acc, r) => acc + Number(r.handled_chats || r.handled || 0), 0);
-  const totalMissed = summary?.missedChats ?? data.reduce((acc, r) => acc + Number(r.missed_chats || r.missed || 0), 0);
-  const serviceLevel = summary?.serviceLevel ?? (totalOffered > 0 ? ((totalHandled / totalOffered) * 100).toFixed(1) : "0.0");
+  const chatInsightFilters = useMemo(
+    () =>
+      date
+        ? {
+            period: "custom",
+            dateFrom: date,
+            dateTo: date,
+            sourceSystem: source && source !== "all" ? source : "ALL",
+            taskOrder: taskOrder && taskOrder !== "all" ? taskOrder : "all",
+          }
+        : {
+            period: "weekly",
+            sourceSystem: source && source !== "all" ? source : "ALL",
+            taskOrder: taskOrder && taskOrder !== "all" ? taskOrder : "all",
+          },
+    [date, source, taskOrder]
+  );
+
+  const {
+    snapshot: aiSnapshot,
+    hasPublishedSnapshot,
+    insightData,
+    loading: aiLoading,
+    generating: aiGenerating,
+    jobState: aiJobState,
+    error: aiError,
+    generateInsights,
+  } = useUsVisaAiInsights({
+    reportType: "US_VISA_OPS_CHAT",
+    filters: chatInsightFilters,
+    supported: true,
+  });
+
+  const totalOffered =
+    summary?.chatsReceived ??
+    summary?.offeredChats ??
+    data.reduce((acc, r) => acc + Number(r.chatsReceived ?? r.offered_chats ?? r.offered ?? 0), 0);
+  const totalHandled =
+    summary?.chatsAnswered ??
+    summary?.handledChats ??
+    data.reduce((acc, r) => acc + Number(r.chatsAnswered ?? r.handled_chats ?? r.handled ?? 0), 0);
+  const totalMissed =
+    summary?.noResponse ??
+    summary?.missedChats ??
+    data.reduce((acc, r) => acc + Number(r.noResponse ?? r.missed_chats ?? r.missed ?? 0), 0);
+  const serviceLevel =
+    summary?.slaPct != null
+      ? Number(summary.slaPct).toFixed(1)
+      : summary?.serviceLevel ?? (totalOffered > 0 ? ((totalHandled / totalOffered) * 100).toFixed(1) : "0.0");
 
   return (
     <AIReportLayout
@@ -51,11 +97,16 @@ export default function AIChatReportsPage() {
         <AiInsightCard
           title="Hermes Chat Concurrency & Resolution Telemetry"
           category="Operations Tracking"
-          insights={[
-            "Live chat operations data accessed through authorized read-only channels.",
-            "Hermes AI policy verification benchmarks first response time (FRT) and concurrency saturation across chat queues.",
-          ]}
           policyNotice="Chat channel metrics evaluate digital resolution performance standards."
+          supported={true}
+          snapshot={aiSnapshot}
+          hasPublishedSnapshot={hasPublishedSnapshot}
+          insightData={insightData}
+          loading={aiLoading}
+          generating={aiGenerating}
+          jobState={aiJobState}
+          error={aiError}
+          onGenerate={generateInsights}
         />
 
         {/* Summary Metric Cards */}
@@ -191,19 +242,30 @@ export default function AIChatReportsPage() {
                   </tr>
                 ) : (
                   data.map((record, idx) => {
-                    const off = Number(record.offered_chats || record.offered || 0);
-                    const hnd = Number(record.handled_chats || record.handled || 0);
-                    const msd = Number(record.missed_chats || record.missed || 0);
-                    const sl = off > 0 ? ((hnd / off) * 100).toFixed(1) : "0.0";
-                    const chatTime = record.avg_chat_time || record.duration || "240s";
+                    const off = Number(record.chatsReceived ?? record.offered_chats ?? record.offered ?? 0);
+                    const hnd = Number(record.chatsAnswered ?? record.handled_chats ?? record.handled ?? 0);
+                    const msd = Number(record.noResponse ?? record.missed_chats ?? record.missed ?? 0);
+                    const sl =
+                      record.slaPct != null
+                        ? Number(record.slaPct).toFixed(1)
+                        : off > 0
+                          ? ((hnd / off) * 100).toFixed(1)
+                          : "0.0";
+                    const chatTime =
+                      hnd > 0
+                        ? (record.aht || record.avg_chat_time || record.duration || "—")
+                        : "NO_DATA";
+                    const channelLabel = record.country
+                      ? `${record.country}${record.taskOrderId ? ` (${record.taskOrderId})` : ""}`
+                      : (record.skill_name || record.skill || "Online Chat Support");
 
                     return (
-                      <tr key={record.id || idx} className="hover:bg-slate-50/60 transition-colors">
+                      <tr key={record.id || `${record.country || "row"}-${record.taskOrderId || idx}`} className="hover:bg-slate-50/60 transition-colors">
                         <td className="py-2.5 px-3 text-slate-600">
                           {record.date || date}
                         </td>
                         <td className="py-2.5 px-3 font-semibold text-slate-800">
-                          {record.skill_name || record.skill || "Online Chat Support"}
+                          {channelLabel}
                         </td>
                         <td className="py-2.5 px-3 font-bold text-slate-900">
                           {off}

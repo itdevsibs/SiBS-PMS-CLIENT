@@ -1,11 +1,22 @@
-import { useMemo } from "react";
-import { ClipboardList, CalendarDays, CheckCircle2, AlertTriangle, Layers } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ClipboardList, CalendarDays, CheckCircle2, AlertCircle, Layers } from "lucide-react";
 
 import AIReportLayout from "../AIReportLayout";
 import AiPageHeader from "../../components/common/AiPageHeader";
 import AiInsightCard from "../../components/common/AiInsightCard";
 import AiEmptyState from "../../components/common/AiEmptyState";
 import { useAiStaffingRequirementsData } from "../../hooks/useAiWorkforceData";
+import { useUsVisaAiInsights } from "../../hooks/useUsVisaAiInsights";
+import { getMonthDateRange } from "../../adapters/workforceDataAdapter";
+import TablePagination from "@/components/common/tables/TablePagination";
+
+const PAGE_SIZE = 31;
+
+function formatSignedNumber(value) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
+  const num = Number(value);
+  return num > 0 ? `+${num}` : String(num);
+}
 
 export default function AIStaffingRequirementsPage() {
   const {
@@ -16,13 +27,79 @@ export default function AIStaffingRequirementsPage() {
     taskOrdersList,
     requirementsData,
     coverageData,
-    historyData,
+    coverageError,
     loading,
     error,
     refreshStaffing,
   } = useAiStaffingRequirementsData();
 
+  const [currentPage, setCurrentPage] = useState(1);
+
+  const monthRange = useMemo(() => getMonthDateRange(selectedMonth), [selectedMonth]);
+  const isSingleTaskOrder = Boolean(taskOrder && taskOrder !== "all");
+  const aiFilters = useMemo(
+    () => ({
+      period: "custom",
+      sourceSystem: "US_VISA",
+      taskOrder: isSingleTaskOrder ? taskOrder : "all",
+      dateFrom: monthRange?.dateFrom || "",
+      dateTo: monthRange?.dateTo || "",
+    }),
+    [isSingleTaskOrder, taskOrder, monthRange]
+  );
+
+  const {
+    snapshot: aiSnapshot,
+    hasPublishedSnapshot,
+    insightData: aiInsightData,
+    loading: aiLoading,
+    generating: aiGenerating,
+    jobState: aiJobState,
+    error: aiError,
+    generateInsights,
+  } = useUsVisaAiInsights({
+    reportType: "US_VISA_WFM_STAFFING",
+    filters: aiFilters,
+    enabled: Boolean(monthRange) && isSingleTaskOrder,
+    supported: isSingleTaskOrder,
+  });
+
+  const coverageByDate = useMemo(() => {
+    const map = new Map();
+    const days = Array.isArray(coverageData?.days) ? coverageData.days : [];
+    for (const day of days) {
+      if (day?.date) {
+        map.set(day.date, day);
+      }
+    }
+    return map;
+  }, [coverageData]);
+
   const totalRequirements = requirementsData.length;
+  const totalPages = Math.max(1, Math.ceil(totalRequirements / PAGE_SIZE));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const paginatedRows = useMemo(() => {
+    const start = (safeCurrentPage - 1) * PAGE_SIZE;
+    return requirementsData.slice(start, start + PAGE_SIZE);
+  }, [requirementsData, safeCurrentPage]);
+
+  const coverageSummary = coverageData?.summary || null;
+  const latestRequiredHc = coverageSummary?.requiredHeadcount ?? null;
+  const latestActualHc = coverageSummary?.actualHeadcount ?? null;
+  const latestBuffer = coverageSummary?.buffer ?? null;
+
+  const handleMonthChange = (e) => {
+    const val = e.target.value;
+    if (/^\d{4}-\d{2}$/.test(val)) {
+      setSelectedMonth(`${val}-01`);
+      setCurrentPage(1);
+    }
+  };
+
+  const handleTaskOrderChange = (e) => {
+    setTaskOrder(e.target.value);
+    setCurrentPage(1);
+  };
 
   return (
     <AIReportLayout
@@ -41,12 +118,32 @@ export default function AIStaffingRequirementsPage() {
         <AiInsightCard
           title="Hermes Staffing & Policy Optimization"
           category="Workforce Management"
-          insights={[
-            "Staffing targets evaluated against contractual client SLA minimums in read-only mode.",
-            "Hermes AI policy interpretation analyzes schedule gaps, holiday variances, and overtime compliance according to repository policy guidelines.",
-          ]}
-          policyNotice="Staffing calendar targets determine baseline required HC for Occupancy calculations."
+          supported={isSingleTaskOrder}
+          unsupportedReason="Select a specific Task Order (e.g., TO4 or TO10) to view or generate Hermes AI Staffing Requirements insights. All Task Orders is not supported for scoped staffing coverage analysis."
+          policyNotice="Staffing calendar targets determine baseline required HC for Occupancy calculations. Generation requires explicit authorized action."
+          snapshot={aiSnapshot}
+          hasPublishedSnapshot={hasPublishedSnapshot}
+          insightData={aiInsightData}
+          loading={aiLoading}
+          generating={aiGenerating}
+          jobState={aiJobState}
+          error={aiError}
+          onGenerate={generateInsights}
         />
+
+        {error && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800 flex items-center gap-2">
+            <AlertCircle size={15} className="shrink-0 text-rose-600" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {!error && coverageError && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800 flex items-center gap-2">
+            <AlertCircle size={15} className="shrink-0 text-amber-600" />
+            <span>Daily coverage unavailable: {coverageError}</span>
+          </div>
+        )}
 
         {/* Filters Toolbar */}
         <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-2xs flex flex-wrap items-center justify-between gap-3">
@@ -58,7 +155,7 @@ export default function AIStaffingRequirementsPage() {
             <input
               type="month"
               value={selectedMonth.slice(0, 7)}
-              onChange={(e) => setSelectedMonth(`${e.target.value}-01`)}
+              onChange={handleMonthChange}
               className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-hidden"
             />
           </div>
@@ -67,13 +164,17 @@ export default function AIStaffingRequirementsPage() {
             <span className="text-xs font-bold text-slate-700">Task Order:</span>
             <select
               value={taskOrder}
-              onChange={(e) => setTaskOrder(e.target.value)}
+              onChange={handleTaskOrderChange}
+              aria-label="Filter by Task Order"
               className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white text-slate-800 focus:outline-hidden"
             >
               <option value="all">All Task Orders</option>
               {taskOrdersList.map((to) => {
-                const val = typeof to === "string" ? to : to.name || to.taskOrder;
-                return <option key={val} value={val}>{val}</option>;
+                const id = typeof to === "string" ? to : to.taskOrderId;
+                const label = typeof to === "string"
+                  ? to
+                  : (to.name ? `${to.taskOrderId} — ${to.name}` : to.taskOrderId);
+                return <option key={id} value={id}>{label}</option>;
               })}
             </select>
           </div>
@@ -84,7 +185,7 @@ export default function AIStaffingRequirementsPage() {
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Staffing Profiles
+                Configured Targets
               </span>
               <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-50 text-[#082B60]">
                 <Layers size={16} />
@@ -94,24 +195,28 @@ export default function AIStaffingRequirementsPage() {
               {totalRequirements}
             </div>
             <p className="mt-1 text-[11px] text-slate-500">
-              Configured targets for {selectedMonth.slice(0, 7)}
+              Daily requirement rows for {selectedMonth.slice(0, 7)}
             </p>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Coverage Status
+                Actual HC / Buffer
               </span>
               <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
                 <CheckCircle2 size={16} />
               </div>
             </div>
-            <div className="mt-2 text-2xl font-black text-emerald-700">
-              {coverageData ? "Active" : "Normal"}
+            <div className="mt-2 text-2xl font-black text-[#14233F]">
+              {taskOrder === "all"
+                ? "—"
+                : `${latestActualHc ?? "—"} / ${formatSignedNumber(latestBuffer)}`}
             </div>
             <p className="mt-1 text-[11px] text-slate-500">
-              Cross-checked against Kronos scheduled records
+              {taskOrder === "all"
+                ? "Select a specific Task Order to view Actual HC & Buffer"
+                : `Latest Required HC: ${latestRequiredHc ?? "—"}`}
             </p>
           </div>
 
@@ -151,8 +256,8 @@ export default function AIStaffingRequirementsPage() {
                   <th className="py-2.5 px-3">Task Order</th>
                   <th className="py-2.5 px-3">Target Date</th>
                   <th className="py-2.5 px-3">Required HC</th>
-                  <th className="py-2.5 px-3">Scheduled Actual HC</th>
-                  <th className="py-2.5 px-3">Variance</th>
+                  <th className="py-2.5 px-3">Actual HC</th>
+                  <th className="py-2.5 px-3">Staffing Buffer</th>
                   <th className="py-2.5 px-3">Status</th>
                 </tr>
               </thead>
@@ -163,7 +268,13 @@ export default function AIStaffingRequirementsPage() {
                       Loading staffing requirements targets...
                     </td>
                   </tr>
-                ) : requirementsData.length === 0 ? (
+                ) : error ? (
+                  <tr>
+                    <td colSpan={6} className="py-8 text-center text-rose-600 font-medium">
+                      Unable to load staffing requirements. Please try refreshing.
+                    </td>
+                  </tr>
+                ) : paginatedRows.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-8">
                       <AiEmptyState
@@ -173,36 +284,45 @@ export default function AIStaffingRequirementsPage() {
                     </td>
                   </tr>
                 ) : (
-                  requirementsData.slice(0, 25).map((item, idx) => {
-                    const required = Number(item.required_hc || item.required || 0);
-                    const actual = Number(item.actual_hc || item.actual || required);
-                    const diff = actual - required;
+                  paginatedRows.map((item, idx) => {
+                    const reqDate = item.requirementDate || "—";
+                    const reqHc = item.requiredHeadcount;
+                    const covDay = taskOrder !== "all" ? coverageByDate.get(reqDate) : null;
+                    const actualHc = covDay?.actualHeadcount ?? null;
+                    const buffer = covDay?.buffer ?? null;
+                    const rowStatus = item.status || "—";
+                    const isPublished = String(rowStatus).toUpperCase() === "PUBLISHED";
+
                     return (
-                      <tr key={idx} className="hover:bg-slate-50/60 transition-colors">
+                      <tr key={item.id ?? `${item.taskOrderId}-${reqDate}-${idx}`} className="hover:bg-slate-50/60 transition-colors">
                         <td className="py-2.5 px-3 font-semibold text-slate-800">
-                          {item.task_order || item.taskOrder || taskOrder}
+                          {item.taskOrderId || "—"}
                         </td>
                         <td className="py-2.5 px-3 text-slate-600">
-                          {item.date || item.target_date || selectedMonth}
+                          {reqDate}
                         </td>
                         <td className="py-2.5 px-3 font-bold text-slate-900">
-                          {required}
+                          {reqHc ?? "—"}
                         </td>
                         <td className="py-2.5 px-3 font-semibold text-slate-700">
-                          {actual}
+                          {actualHc ?? "—"}
                         </td>
                         <td className="py-2.5 px-3 font-bold">
-                          <span className={diff >= 0 ? "text-emerald-600" : "text-rose-600"}>
-                            {diff >= 0 ? `+${diff}` : diff}
-                          </span>
+                          {buffer === null || buffer === undefined ? (
+                            <span className="text-slate-400">—</span>
+                          ) : (
+                            <span className={Number(buffer) >= 0 ? "text-emerald-600" : "text-rose-600"}>
+                              {formatSignedNumber(buffer)}
+                            </span>
+                          )}
                         </td>
                         <td className="py-2.5 px-3">
                           <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            diff >= 0
+                            isPublished
                               ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                              : "bg-rose-50 text-rose-700 border border-rose-200"
+                              : "bg-amber-50 text-amber-700 border border-amber-200"
                           }`}>
-                            {diff >= 0 ? "Met" : "Under Target"}
+                            {rowStatus}
                           </span>
                         </td>
                       </tr>
@@ -212,6 +332,19 @@ export default function AIStaffingRequirementsPage() {
               </tbody>
             </table>
           </div>
+
+          {totalRequirements > PAGE_SIZE && (
+            <div className="p-2 border-t border-slate-100">
+              <TablePagination
+                currentPage={safeCurrentPage}
+                totalPages={totalPages}
+                pageSize={PAGE_SIZE}
+                totalItems={totalRequirements}
+                itemLabel="targets"
+                onPageChange={setCurrentPage}
+              />
+            </div>
+          )}
         </div>
       </div>
     </AIReportLayout>

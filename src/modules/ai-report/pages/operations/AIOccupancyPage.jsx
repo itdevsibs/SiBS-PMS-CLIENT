@@ -51,10 +51,8 @@ export default function AIOccupancyPage() {
         <AiInsightCard
           title="Hermes Occupancy & Efficiency Intelligence"
           category="Operations Tracking"
-          insights={[
-            "Operational occupancy records streamed in authorized read-only mode.",
-            "Hermes AI anomaly detection evaluates auxiliary utilization against contractual adherence thresholds.",
-          ]}
+          supported={false}
+          unsupportedReason="Hermes AI insights are not enabled for Operations Occupancy because this view is not yet backed by an authoritative server snapshot."
           policyNotice="Occupancy metrics evaluate billable hours and agent productive time."
         />
 

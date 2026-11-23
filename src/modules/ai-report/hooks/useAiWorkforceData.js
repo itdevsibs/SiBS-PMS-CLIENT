@@ -1,28 +1,50 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
+  getMonthDateRange,
   fetchAiEmployeeLedger,
   fetchAiMasterDataAccounts,
   fetchAiMasterDataTaskOrders,
   fetchAiStaffingRequirements,
   fetchAiStaffingDailyCoverage,
   fetchAiStaffingTaskOrders,
-  fetchAiStaffingHistory,
 } from "../adapters/workforceDataAdapter";
 
 export function useAiEmployeeLedgerData() {
   const [ledgerData, setLedgerData] = useState([]);
-  const [pagination, setPagination] = useState({ page: 1, limit: 15, total: 0 });
+  const [pagination, setPagination] = useState({ page: 1, limit: 15, total: 0, totalPages: 1 });
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
   const [search, setSearch] = useState("");
-  const [account, setAccount] = useState("all");
-  const [taskOrder, setTaskOrder] = useState("all");
-  const [status, setStatus] = useState("all");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [account, setAccountState] = useState("all");
+  const [taskOrder, setTaskOrderState] = useState("all");
+  const [refreshNonce, setRefreshNonce] = useState(0);
 
   const [accountsList, setAccountsList] = useState([]);
   const [taskOrdersList, setTaskOrdersList] = useState([]);
+
+  const requestIdRef = useRef(0);
+
+  const setAccount = useCallback((nextAccount) => {
+    setAccountState(nextAccount);
+    setPagination((prev) => (prev.page === 1 ? prev : { ...prev, page: 1 }));
+  }, []);
+
+  const setTaskOrder = useCallback((nextTaskOrder) => {
+    setTaskOrderState(nextTaskOrder);
+    setPagination((prev) => (prev.page === 1 ? prev : { ...prev, page: 1 }));
+  }, []);
+
+  // Debounce search input and reset page to 1 when the debounced term updates
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+      setPagination((prev) => (prev.page === 1 ? prev : { ...prev, page: 1 }));
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   // Load filter options
   useEffect(() => {
@@ -30,36 +52,60 @@ export function useAiEmployeeLedgerData() {
     fetchAiMasterDataTaskOrders().then(setTaskOrdersList);
   }, []);
 
-  const refreshLedger = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchAiEmployeeLedger({
-        page: pagination.page,
-        limit: pagination.limit,
-        search,
-        account: account !== "all" ? account : undefined,
-        taskOrder: taskOrder !== "all" ? taskOrder : undefined,
-        status: status !== "all" ? status : undefined,
-      });
-
-      if (res.success) {
-        setLedgerData(res.data);
-        if (res.pagination) setPagination(res.pagination);
-        if (res.summary) setSummary(res.summary);
-      } else {
-        setError(res.error);
-      }
-    } catch (err) {
-      setError(err?.message || "Failed to load employee ledger data");
-    } finally {
-      setLoading(false);
-    }
-  }, [pagination.page, pagination.limit, search, account, taskOrder, status]);
-
   useEffect(() => {
-    refreshLedger();
-  }, [refreshLedger]);
+    const reqId = ++requestIdRef.current;
+    let active = true;
+
+    async function load() {
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await fetchAiEmployeeLedger({
+          page: pagination.page,
+          limit: pagination.limit,
+          search: debouncedSearch,
+          account: account !== "all" ? account : undefined,
+          taskOrder: taskOrder !== "all" ? taskOrder : undefined,
+        });
+
+        if (!active || reqId !== requestIdRef.current) return;
+
+        if (res.success) {
+          setLedgerData(res.data);
+          if (res.pagination) {
+            setPagination((prev) => ({
+              ...prev,
+              ...res.pagination,
+            }));
+          }
+          setSummary(res.summary || null);
+        } else {
+          setLedgerData([]);
+          setPagination((prev) => ({ ...prev, total: 0, totalPages: 1 }));
+          setSummary(null);
+          setError(res.error);
+        }
+      } catch (err) {
+        if (!active || reqId !== requestIdRef.current) return;
+        setLedgerData([]);
+        setPagination((prev) => ({ ...prev, total: 0, totalPages: 1 }));
+        setError(err?.message || "Failed to load employee ledger data");
+      } finally {
+        if (active && reqId === requestIdRef.current) {
+          setLoading(false);
+        }
+      }
+    }
+
+    load();
+    return () => {
+      active = false;
+    };
+  }, [pagination.page, pagination.limit, debouncedSearch, account, taskOrder, refreshNonce]);
+
+  const refreshLedger = useCallback(() => {
+    setRefreshNonce((n) => n + 1);
+  }, []);
 
   return {
     ledgerData,
@@ -74,8 +120,6 @@ export function useAiEmployeeLedgerData() {
     setAccount,
     taskOrder,
     setTaskOrder,
-    status,
-    setStatus,
     accountsList,
     taskOrdersList,
     refreshLedger,
@@ -92,37 +136,79 @@ export function useAiStaffingRequirementsData() {
 
   const [requirementsData, setRequirementsData] = useState([]);
   const [coverageData, setCoverageData] = useState(null);
-  const [historyData, setHistoryData] = useState([]);
+  const [coverageError, setCoverageError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [refreshNonce, setRefreshNonce] = useState(0);
+
+  const requestIdRef = useRef(0);
 
   useEffect(() => {
     fetchAiStaffingTaskOrders().then(setTaskOrdersList);
   }, []);
 
-  const refreshStaffing = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [reqRes, covRes, histRes] = await Promise.all([
-        fetchAiStaffingRequirements({ month: selectedMonth, taskOrder }),
-        fetchAiStaffingDailyCoverage({ month: selectedMonth, taskOrder }),
-        fetchAiStaffingHistory({ month: selectedMonth, taskOrder }),
-      ]);
-
-      if (reqRes.success) setRequirementsData(reqRes.data);
-      if (covRes.success) setCoverageData(covRes.data);
-      if (histRes.success) setHistoryData(histRes.data);
-    } catch (err) {
-      setError(err?.message || "Failed to load staffing requirements");
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedMonth, taskOrder]);
-
   useEffect(() => {
-    refreshStaffing();
-  }, [refreshStaffing]);
+    const range = getMonthDateRange(selectedMonth);
+    if (!range) return;
+
+    const reqId = ++requestIdRef.current;
+    let active = true;
+
+    async function load() {
+      setLoading(true);
+      setError(null);
+      setCoverageError(null);
+
+      try {
+        const [reqRes, covRes] = await Promise.all([
+          fetchAiStaffingRequirements({
+            dateFrom: range.dateFrom,
+            dateTo: range.dateTo,
+            taskOrderId: taskOrder,
+          }),
+          fetchAiStaffingDailyCoverage({
+            dateFrom: range.dateFrom,
+            dateTo: range.dateTo,
+            taskOrderId: taskOrder,
+          }),
+        ]);
+
+        if (!active || reqId !== requestIdRef.current) return;
+
+        if (reqRes.success) {
+          setRequirementsData(reqRes.data);
+        } else {
+          setRequirementsData([]);
+          setError(reqRes.error || "Failed to load staffing requirements");
+        }
+
+        if (covRes.success) {
+          setCoverageData(covRes.data);
+        } else {
+          setCoverageData(null);
+          setCoverageError(covRes.error || "Failed to load daily coverage");
+        }
+      } catch (err) {
+        if (!active || reqId !== requestIdRef.current) return;
+        setRequirementsData([]);
+        setCoverageData(null);
+        setError(err?.message || "Failed to load staffing requirements");
+      } finally {
+        if (active && reqId === requestIdRef.current) {
+          setLoading(false);
+        }
+      }
+    }
+
+    load();
+    return () => {
+      active = false;
+    };
+  }, [selectedMonth, taskOrder, refreshNonce]);
+
+  const refreshStaffing = useCallback(() => {
+    setRefreshNonce((n) => n + 1);
+  }, []);
 
   return {
     selectedMonth,
@@ -132,7 +218,7 @@ export function useAiStaffingRequirementsData() {
     taskOrdersList,
     requirementsData,
     coverageData,
-    historyData,
+    coverageError,
     loading,
     error,
     refreshStaffing,

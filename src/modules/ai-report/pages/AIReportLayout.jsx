@@ -20,7 +20,7 @@ export default function AIReportLayout({
       <AdminSidebar
         activeModuleKey="ai-report"
         currentPath={location.pathname}
-        modules={dashboard.allowedModules}
+        modules={dashboard.modules}
         isMobileOpen={dashboard.isMobileSidebarOpen}
         onMobileClose={() => dashboard.setIsMobileSidebarOpen(false)}
         userName={dashboard.userName}
@@ -50,7 +50,7 @@ export default function AIReportLayout({
         message="Are you sure you want to log out of SiBS PMS?"
         confirmLabel="Log Out"
         cancelLabel="Cancel"
-        onConfirm={dashboard.confirmLogout}
+        onConfirm={dashboard.handleLogout}
         onCancel={() => dashboard.setShowLogoutModal(false)}
       />
 

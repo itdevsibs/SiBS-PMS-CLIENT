@@ -52,10 +52,8 @@ export default function AIAttendancePage() {
         <AiInsightCard
           title="Hermes Attendance & Punctuality Policy Audit"
           category="Operations Tracking"
-          insights={[
-            "Time and attendance telemetry accessed in authorized read-only mode from official records.",
-            "Hermes AI policy verification evaluates grace periods, consecutive absences, and undertime thresholds against client HR policies for automated PIP risk flagging.",
-          ]}
+          supported={false}
+          unsupportedReason="Hermes AI insights are not yet enabled for Attendance Sheet. Authoritative PMS attendance records below remain active."
           policyNotice="Attendance compliance forms a foundational component for KPI quality and employee evaluation."
         />
 

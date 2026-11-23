@@ -399,6 +399,13 @@ export const DASHBOARD_MODULES = Object.freeze([
     isolated: true,
     submodules: [
       {
+        key: "ai-executive-reporting",
+        name: "US Visa AI Reporting",
+        iconKey: "brain-circuit",
+        path: "/ai-report/executive",
+        permission: PERMISSIONS.VIEW_WOW_REPORT,
+      },
+      {
         key: "ai-wow-report",
         name: "WoW Report",
         iconKey: "bar-chart",
@@ -509,7 +516,7 @@ const ROUTE_PERMISSION_RULES = Object.freeze([
   { paths: ["/tl"], permission: PERMISSIONS.VIEW_TEAM_PERFORMANCE },
   { paths: ["/om"], permission: PERMISSIONS.VIEW_OPERATIONS_PERFORMANCE },
   {
-    paths: ["/bod", "/som", "/view-graphs", "/ai-report/view-graphs"],
+    paths: ["/bod", "/som", "/view-graphs", "/ai-report/view-graphs", "/ai-report/executive"],
     permission: PERMISSIONS.VIEW_WOW_REPORT,
   },
   { paths: ["/import-data"], permission: PERMISSIONS.WFM_IMPORT_DATA },

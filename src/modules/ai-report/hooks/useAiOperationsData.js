@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   fetchAiOccupancyData,
   fetchAiAttendanceSheet,
@@ -197,38 +197,52 @@ export function useAiChatReportData() {
     return d.toISOString().slice(0, 10);
   });
   const [search, setSearch] = useState("");
-  const [source, setSource] = useState("us-visa");
+  const [source, setSource] = useState("US_VISA");
   const [taskOrder, setTaskOrder] = useState("all");
   const [skillsList, setSkillsList] = useState([]);
+  const requestIdRef = useRef(0);
 
   useEffect(() => {
     fetchAiChatSkills().then(setSkillsList);
   }, []);
 
   const refreshChatReport = useCallback(async () => {
+    const currentRequestId = ++requestIdRef.current;
     setLoading(true);
     setError(null);
     try {
+      const normalizedSource =
+        !source || source.toLowerCase() === "us-visa" || source.toLowerCase() === "us_visa" || source.toLowerCase() === "all"
+          ? "US_VISA"
+          : source.toUpperCase();
       const res = await fetchAiChatReport({
         date,
         page: pagination.page,
         limit: pagination.limit,
         search,
-        source,
+        sourceSystem: normalizedSource,
         taskOrder: taskOrder !== "all" ? taskOrder : undefined,
       });
 
+      if (currentRequestId !== requestIdRef.current) return;
       if (res.success) {
-        setData(res.data);
-        if (res.summary) setSummary(res.summary);
+        setData(Array.isArray(res.data) ? res.data : []);
+        setSummary(res.summary || null);
         if (res.pagination) setPagination(res.pagination);
       } else {
+        setData([]);
+        setSummary(null);
         setError(res.error);
       }
     } catch (err) {
+      if (currentRequestId !== requestIdRef.current) return;
+      setData([]);
+      setSummary(null);
       setError(err?.message || "Failed to load chat report");
     } finally {
-      setLoading(false);
+      if (currentRequestId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [date, pagination.page, pagination.limit, search, source, taskOrder]);
 

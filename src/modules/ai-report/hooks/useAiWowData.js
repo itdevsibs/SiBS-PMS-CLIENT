@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   fetchAiCallKpis,
   fetchAiEmailKpis,
@@ -10,8 +10,33 @@ import {
   getSkillOptions,
 } from "../adapters/wowDataAdapter";
 
+const ALL_US_VISA_SOURCES = ["FUSECOM", "FUSENET", "HERODASH"];
+
+export function normalizeSourceSystemValue(value) {
+  const tokens = (Array.isArray(value) ? value : String(value || "").split(","))
+    .map((v) => String(v || "").trim())
+    .filter(Boolean)
+    .map((v) => {
+      const upper = v.toUpperCase();
+      if (upper === "US-VISA" || upper === "US_VISA" || upper === "ALL") return "US_VISA";
+      return upper;
+    });
+
+  const unique = [...new Set(tokens)];
+  if (unique.length === 0 || unique.includes("US_VISA")) {
+    return "US_VISA";
+  }
+  if (
+    unique.length === ALL_US_VISA_SOURCES.length &&
+    ALL_US_VISA_SOURCES.every((src) => unique.includes(src))
+  ) {
+    return "US_VISA";
+  }
+  return unique.join(",");
+}
+
 const DEFAULT_FILTERS = {
-  sourceSystem: "us-visa",
+  sourceSystem: "US_VISA",
   period: "weekly",
   taskOrder: "all",
   country: "all",
@@ -22,8 +47,21 @@ const DEFAULT_FILTERS = {
 };
 
 export function useAiWowData(initialSection = "") {
-  const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  const [filters, setFiltersState] = useState(DEFAULT_FILTERS);
+  const setFilters = useCallback((updater) => {
+    setFiltersState((prev) => {
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      return {
+        ...next,
+        sourceSystem: normalizeSourceSystemValue(next?.sourceSystem),
+      };
+    });
+  }, []);
   const [activeSection, setActiveSection] = useState(initialSection);
+
+  useEffect(() => {
+    setActiveSection(initialSection);
+  }, [initialSection]);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -33,6 +71,7 @@ export function useAiWowData(initialSection = "") {
   const [qaKpiData, setQaKpiData] = useState(null);
   const [occupancyKpiData, setOccupancyKpiData] = useState(null);
   const [skillsList, setSkillsList] = useState([]);
+  const requestIdRef = useRef(0);
 
   // Load skills list on mount
   useEffect(() => {
@@ -50,7 +89,7 @@ export function useAiWowData(initialSection = "") {
   // Build query params
   const buildParams = useCallback((f) => {
     const p = {
-      sourceSystem: f.sourceSystem || "us-visa",
+      sourceSystem: normalizeSourceSystemValue(f.sourceSystem),
       period: f.period || "weekly",
     };
     if (f.taskOrder && f.taskOrder !== "all") p.taskOrder = f.taskOrder;
@@ -67,6 +106,7 @@ export function useAiWowData(initialSection = "") {
   }, []);
 
   const refreshData = useCallback(async () => {
+    const currentRequestId = ++requestIdRef.current;
     setLoading(true);
     setError(null);
     const params = buildParams(filters);
@@ -79,8 +119,12 @@ export function useAiWowData(initialSection = "") {
       if (!section || section === "calls") {
         promises.push(
           fetchAiCallKpis(params).then((res) => {
+            if (currentRequestId !== requestIdRef.current) return;
             if (res.success) setCallKpiData(res.data);
-            else setError(res.error);
+            else {
+              setCallKpiData(null);
+              setError(res.error);
+            }
           }),
         );
       }
@@ -89,7 +133,12 @@ export function useAiWowData(initialSection = "") {
       if (!section || section === "emails") {
         promises.push(
           fetchAiEmailKpis(params).then((res) => {
+            if (currentRequestId !== requestIdRef.current) return;
             if (res.success) setEmailKpiData(res.data);
+            else {
+              setEmailKpiData(null);
+              setError((prev) => prev || res.error);
+            }
           }),
         );
       }
@@ -98,7 +147,12 @@ export function useAiWowData(initialSection = "") {
       if (!section || section === "qa") {
         promises.push(
           fetchAiQualityAuditKpis(params).then((res) => {
+            if (currentRequestId !== requestIdRef.current) return;
             if (res.success) setQaKpiData(res.data);
+            else {
+              setQaKpiData(null);
+              setError((prev) => prev || res.error);
+            }
           }),
         );
       }
@@ -107,22 +161,50 @@ export function useAiWowData(initialSection = "") {
       if (!section || section === "occupancy") {
         promises.push(
           fetchAiOccupancyKpis(params).then((res) => {
+            if (currentRequestId !== requestIdRef.current) return;
             if (res.success) setOccupancyKpiData(res.data);
+            else {
+              setOccupancyKpiData(null);
+              setError((prev) => prev || res.error);
+            }
           }),
         );
       }
 
       await Promise.all(promises);
     } catch (err) {
-      setError(err?.message || "Failed to load AI WoW report data");
+      if (currentRequestId === requestIdRef.current) {
+        setError(err?.message || "Failed to load AI WoW report data");
+      }
     } finally {
-      setLoading(false);
+      if (currentRequestId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [activeSection, filters, buildParams]);
 
   useEffect(() => {
     refreshData();
   }, [refreshData]);
+
+  // Auto-sync backend-resolved referenceDate when empty so dashboard and Hermes align immediately
+  useEffect(() => {
+    if (filters.period === "custom" || filters.referenceDate) return;
+    const resolvedRef =
+      callKpiData?.filters?.referenceDate ||
+      emailKpiData?.filters?.referenceDate ||
+      qaKpiData?.filters?.referenceDate ||
+      occupancyKpiData?.occupancy?.filters?.referenceDate ||
+      occupancyKpiData?.merged?.filters?.referenceDate ||
+      "";
+    if (resolvedRef) {
+      setFiltersState((prev) =>
+        prev.referenceDate || prev.period === "custom"
+          ? prev
+          : { ...prev, referenceDate: resolvedRef },
+      );
+    }
+  }, [filters.period, filters.referenceDate, callKpiData, emailKpiData, qaKpiData, occupancyKpiData]);
 
   // Dynamic filter options based on selection
   const taskOrderOptions = useMemo(

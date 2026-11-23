@@ -51,10 +51,8 @@ export default function AICallsReportPage() {
         <AiInsightCard
           title="Hermes Inbound Calls Telemetry & SLA Interpretation"
           category="Operations Tracking"
-          insights={[
-            "Telemetric call volumes and queue records ingested through authorized read-only channels.",
-            "Hermes AI policy interpretation tracks abandoned call thresholds and service level compliance benchmarks defined in client master service agreements.",
-          ]}
+          supported={false}
+          unsupportedReason="Hermes AI insights are not yet enabled for daily Operations Calls Report. Authoritative PMS call records below remain active."
           policyNotice="Call metrics calculate SLA attainment and billing factor compliance."
         />
 

@@ -94,6 +94,8 @@ export async function fetchAiCallsReport(params = {}) {
       data: res?.data || (Array.isArray(res) ? res : []),
       summary: res?.summary || res?.totals || null,
       pagination: res?.pagination || null,
+      resolvedDate: res?.resolvedDate || null,
+      availableTaskOrders: res?.availableTaskOrders || [],
     };
   } catch (err) {
     return {
@@ -126,6 +128,8 @@ export async function fetchAiChatReport(params = {}) {
       data: res?.data || (Array.isArray(res) ? res : []),
       summary: res?.summary || res?.totals || null,
       pagination: res?.pagination || null,
+      resolvedDate: res?.resolvedDate || null,
+      availableTaskOrders: res?.availableTaskOrders || [],
     };
   } catch (err) {
     return {

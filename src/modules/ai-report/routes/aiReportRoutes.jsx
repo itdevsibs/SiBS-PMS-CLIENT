@@ -1,4 +1,5 @@
 import { PERMISSIONS } from "@/config/accessControl";
+import UsVisaAiReportingPage from "../pages/UsVisaAiReportingPage";
 import AIWowReportPage from "../pages/wow/AIWowReportPage";
 import AICallsPage from "../pages/wow/AICallsPage";
 import AIEmailsPage from "../pages/wow/AIEmailsPage";
@@ -17,6 +18,15 @@ import PolicyProcessingPage from "../pages/PolicyProcessingPage";
  * Fully isolated from original PMS report routes.
  */
 export const aiReportRouteConfigs = [
+  // Consolidated US Visa AI Reporting (Phase 8A)
+  {
+    path: "/ai-report/executive",
+    permission: PERMISSIONS.VIEW_WOW_REPORT,
+    reportId: "executive",
+    category: "US Visa AI Reporting",
+    title: "US Visa AI Reporting",
+    component: UsVisaAiReportingPage,
+  },
   // WoW Report group
   {
     path: "/ai-report/view-graphs",
@@ -123,6 +133,7 @@ export const aiReportRouteConfigs = [
 ];
 
 export {
+  UsVisaAiReportingPage,
   AIWowReportPage,
   AICallsPage,
   AIEmailsPage,

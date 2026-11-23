@@ -7,6 +7,7 @@ import AiPageHeader from "../../components/common/AiPageHeader";
 import AiInsightCard from "../../components/common/AiInsightCard";
 import AiKpiSectionTabs from "../../components/wow/AiKpiSectionTabs";
 import useAiWowData from "../../hooks/useAiWowData";
+import useUsVisaAiInsights from "../../hooks/useUsVisaAiInsights";
 
 import CallKpiDashboard from "@/components/modules/kpi/CallKpiDashboard";
 import EmailKpiDashboard from "@/components/modules/kpi/EmailKpiDashboard";
@@ -69,22 +70,27 @@ export default function AIWowReportPage() {
     occupancy: "Occupancy & HC Performance (AI Report)",
   }[activeSection] || "WoW Report Executive Dashboard (AI Report)";
 
-  const insightsList = useMemo(() => {
-    const list = [];
-    if (activeSection === "calls" || !activeSection) {
-      list.push("Calls volume, SLA response times, and abandonment thresholds monitored under active policy baselines.");
-    }
-    if (activeSection === "emails" || !activeSection) {
-      list.push("Email resolution rates and turnaround compliance tracked against standard operational guidelines.");
-    }
-    if (activeSection === "qa" || !activeSection) {
-      list.push("Quality Audit evaluations aggregated for automated scorecard and policy-driven coaching insights.");
-    }
-    if (activeSection === "occupancy" || !activeSection) {
-      list.push("Workforce occupancy, utilization, and absenteeism aligned with client contract staffing targets.");
-    }
-    return list;
-  }, [activeSection]);
+  const insightReportType = {
+    calls: "US_VISA_WOW_CALLS",
+    emails: "US_VISA_WOW_EMAILS",
+    qa: "US_VISA_WOW_QA",
+    occupancy: "US_VISA_WOW_OCCUPANCY_HC",
+  }[activeSection] || "US_VISA_WOW_EXECUTIVE";
+
+  const {
+    snapshot: aiSnapshot,
+    hasPublishedSnapshot,
+    insightData,
+    loading: aiLoading,
+    generating: aiGenerating,
+    jobState: aiJobState,
+    error: aiError,
+    generateInsights,
+  } = useUsVisaAiInsights({
+    reportType: insightReportType,
+    filters,
+    supported: true,
+  });
 
   return (
     <AIReportLayout
@@ -116,8 +122,16 @@ export default function AIWowReportPage() {
         <AiInsightCard
           title="Hermes Policy & KPI Intelligence"
           category="WoW Report"
-          insights={insightsList}
           policyNotice="Repository policies define KPI targets, SLA weights, and performance bands."
+          supported={true}
+          snapshot={aiSnapshot}
+          hasPublishedSnapshot={hasPublishedSnapshot}
+          insightData={insightData}
+          loading={aiLoading}
+          generating={aiGenerating}
+          jobState={aiJobState}
+          error={aiError}
+          onGenerate={generateInsights}
         />
 
         {/* Section Navigation Tabs */}
@@ -253,9 +267,7 @@ export default function AIWowReportPage() {
           {showOccupancy && (
             <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-2xs">
               <OccupancyKpiDashboard
-                data={occupancyKpiData?.occupancy || {}}
-                utilizationData={occupancyKpiData?.utilization || null}
-                absenteeismData={occupancyKpiData?.absenteeism || null}
+                data={occupancyKpiData?.merged || occupancyKpiData?.occupancy || {}}
                 period={filters.period}
                 showSummaryCards={activeSection === "occupancy"}
                 isSubmodule={activeSection === "occupancy"}

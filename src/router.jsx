@@ -12,6 +12,7 @@ import AIOccupancyPage from "./modules/ai-report/pages/operations/AIOccupancyPag
 import AIEmployeeLedgerPage from "./modules/ai-report/pages/workforce/AIEmployeeLedgerPage";
 import AIStaffingRequirementsPage from "./modules/ai-report/pages/workforce/AIStaffingRequirementsPage";
 import AIWowReportPage from "./modules/ai-report/pages/wow/AIWowReportPage";
+import UsVisaAiReportingPage from "./modules/ai-report/pages/UsVisaAiReportingPage";
 import AgentsPage from "./pages/dashboard/AgentsPage";
 import BoardOfDirectorsPage from "./pages/dashboard/BoardOfDirectorsPage";
 import ClientPage from "./pages/dashboard/ClientPage";
@@ -220,6 +221,16 @@ const Router = () => {
       />
 
       {/* Dedicated AI Report feature routes wrapped for future Hermes AI integration */}
+      <Route
+        path="/ai-report/executive"
+        element={(
+          <Protected permission={PERMISSIONS.VIEW_WOW_REPORT}>
+            <AiReportWrapper reportId="executive" category="US Visa AI Reporting" title="US Visa AI Reporting">
+              <UsVisaAiReportingPage />
+            </AiReportWrapper>
+          </Protected>
+        )}
+      />
       <Route
         path="/ai-report/view-graphs"
         element={(
