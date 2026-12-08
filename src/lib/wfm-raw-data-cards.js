@@ -140,7 +140,8 @@ const accountRawDataCards = {
       taskOrders: [],
       importProfileCode: "HERODASH_AGENT_OCCUPANCY",
       fileExtension: ".xlsx",
-      requiresTaskOrderSelection: true,
+      // Resolve Task Order per employee, never from upload selection.
+      requiresTaskOrderSelection: false,
       requiresReportingPeriod: false,
     },
     ...["FuseCom", "FuseNet"].map(source => ({

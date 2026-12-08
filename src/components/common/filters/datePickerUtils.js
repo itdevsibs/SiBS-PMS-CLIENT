@@ -71,3 +71,15 @@ export function getTodayIso() {
 export function getMonthLabel(year, month) {
   return `${MONTHS_SHORT[month]} ${year}`;
 }
+
+// Optional bounds. Unbounded callers retain the original selection behavior.
+export function isDateWithinBounds(value, minDate, maxDate) {
+  return !!parseIsoDate(value) && (!minDate || value >= minDate) && (!maxDate || value <= maxDate);
+}
+
+export function canNavigateCalendarMonth(year, month, amount, minDate, maxDate) {
+  const next = shiftMonth(year, month, amount);
+  const first = toIsoDate(next.year, next.month, 1);
+  const last = toIsoDate(next.year, next.month, new Date(next.year, next.month + 1, 0).getDate());
+  return (!minDate || last >= minDate) && (!maxDate || first <= maxDate);
+}

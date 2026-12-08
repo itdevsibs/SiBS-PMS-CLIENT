@@ -20,9 +20,13 @@ import SeniorOperationsManagerPage from "@/pages/dashboard/SeniorOperationsManag
 import EmployeeMasterDataPage from "./pages/employeeMasterData/EmployeeMasterDataPage";
 import ViewGraphsPage from "./pages/graphs/ViewGraphsPage";
 import InterfaceAccessHistory from "./pages/historyLogs/InterfaceAccessHistory";
+import EmployeeSummaryPage from "./pages/employeeKpi/EmployeeSummaryPage";
+import EmployeeKpiPage from "./pages/employeeKpi/EmployeeKpiPage";
+import EmployeeIncentivesPage from "./pages/employeeKpi/EmployeeIncentivesPage";
 import AttendanceSheetPage from "./pages/attendanceSheet/AttendanceSheetPage";
-import CallsReportPage from "./pages/callsReport/CallsReportPage";
-import ChatReportsPage from "./pages/chatReports/ChatReportsPage";
+import CallsEodPage from "./pages/eodReport/CallsEodPage";
+import EmailsEodPage from "./pages/eodReport/EmailsEodPage";
+import ChatsEodPage from "./pages/eodReport/ChatsEodPage";
 import FrontStepsDashboard from "./pages/frontSteps/FrontStepsDashboard";
 import FrontStepsAiSummaryPage from "./modules/frontsteps-ai-report/pages/FrontStepsAiSummaryPage";
 import FrontStepsAiAccountKpiPage from "./modules/frontsteps-ai-report/pages/FrontStepsAiAccountKpiPage";
@@ -159,21 +163,54 @@ const Router = () => {
         )}
       />
       <Route
-        path="/calls-report"
+        path="/employee-kpi/summary"
         element={(
-          <Protected permission={PERMISSIONS.VIEW_CALLS_REPORT}>
-            <CallsReportPage />
+          <Protected permission={PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI}>
+            <EmployeeSummaryPage />
+          </Protected>
+        )}
+      />      <Route
+        path="/employee-kpi/report"
+        element={(
+          <Protected permission={PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI}>
+            <EmployeeKpiPage />
           </Protected>
         )}
       />
       <Route
-        path="/chat-reports"
+        path="/employee-kpi/incentives"
         element={(
-          <Protected permission={PERMISSIONS.VIEW_CHAT_REPORT}>
-            <ChatReportsPage />
+          <Protected permission={PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI}>
+            <EmployeeIncentivesPage />
           </Protected>
         )}
       />
+      <Route
+        path="/eod-report/calls"
+        element={(
+          <Protected permission={PERMISSIONS.VIEW_CALLS_REPORT}>
+            <CallsEodPage />
+          </Protected>
+        )}
+      />
+      <Route
+        path="/eod-report/chats"
+        element={(
+          <Protected permission={PERMISSIONS.VIEW_CHAT_REPORT}>
+            <ChatsEodPage />
+          </Protected>
+        )}
+      />
+      <Route
+        path="/eod-report/emails"
+        element={(
+          <Protected permission={PERMISSIONS.VIEW_WOW_REPORT}>
+            <EmailsEodPage />
+          </Protected>
+        )}
+      />
+      <Route path="/calls-report" element={<LegacyRedirect to="/eod-report/calls" />} />
+      <Route path="/chat-reports" element={<LegacyRedirect to="/eod-report/chats" />} />
       <Route
         path="/frontsteps"
         element={(

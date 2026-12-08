@@ -206,10 +206,14 @@ api.interceptors.request.use(
     config.url = normalizeApiUrl(config.url);
 
     if (config.method?.toLowerCase() === "get") {
-      config.params = {
-        ...(config.params || {}),
-        _t: Date.now(),
-      };
+      // Strict Employee KPI endpoints reject unknown query fields. Opt out only
+      // for callers that explicitly request it; other reports keep cache busting.
+      if (!config.skipCacheBust) {
+        config.params = {
+          ...(config.params || {}),
+          _t: Date.now(),
+        };
+      }
 
       config.headers = config.headers || {};
       config.headers["Cache-Control"] = "no-cache";
