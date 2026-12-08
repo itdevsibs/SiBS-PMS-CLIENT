@@ -1,3 +1,5 @@
+import { formatManilaDate, exactEodDateRange } from "./eodDate.js";
+import useEodDailyReport from "./useEodDailyReport.js";
 import React, { useEffect, useMemo, useState } from "react";
 import AdminSidebar from "@/components/common/layout/AdminSidebar";
 import AppHeader from "@/components/common/layout/AppHeader";
@@ -27,17 +29,6 @@ import {
   X,
 } from "lucide-react";
 
-function formatManilaDate(date = new Date()) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Manila",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
-  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
-  return `${values.year}-${values.month}-${values.day}`;
-}
-
 function formatDisplayDate(dateStr) {
   if (!dateStr) return "—";
   const [year, month, day] = dateStr.split("-").map(Number);
@@ -58,13 +49,10 @@ function formatDuration(seconds) {
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
-export default function ChatReportsPage() {
+export default function ChatsEodPage() {
   const dashboard = useDashboardPage();
   const userName = dashboard.authUser?.name || dashboard.authUser?.username || dashboard.userName || "User";
 
-  const [reportData, setReportData] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [fetchError, setFetchError] = useState(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedDate, setSelectedDate] = useState(() => formatManilaDate());
   const [selectedSources, setSelectedSources] = useState([]); // Empty means all sources
@@ -76,32 +64,16 @@ export default function ChatReportsPage() {
   const [liveTaskOrders, setLiveTaskOrders] = useState([]);
   const [selectedVersion, setSelectedVersion] = useState("current");
 
-  const fetchReport = async () => {
-    setIsLoading(true);
-    setFetchError(null);
-    try {
-      const params = {
-        date: selectedDate || undefined,
-        sourceSystem: selectedSources.length ? selectedSources.join(",") : "US_VISA",
-        taskOrder: selectedTaskOrders.length ? selectedTaskOrders.join(",") : undefined,
-        country: selectedCountries.length ? selectedCountries.join(",") : undefined,
-        skill: selectedSkills.length ? selectedSkills.join(",") : undefined,
-        taskOrderVersionId: selectedVersion,
-      };
-      const res = await getChatReport(params);
-      setReportData(Array.isArray(res?.data) ? res.data : []);
-      if (res?.resolvedDate && res.resolvedDate !== selectedDate) setSelectedDate(res.resolvedDate);
-    } catch (err) {
-      console.error("Failed to load Chat Report:", err);
-      setFetchError(err?.response?.data?.message || err?.message || "Failed to load Chat Report from server.");
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void fetchReport();
-  }, [selectedDate, selectedSources, selectedTaskOrders, selectedCountries, selectedSkills, selectedVersion]);
+  const reportParams = useMemo(() => ({
+    ...exactEodDateRange(selectedDate),
+    sourceSystem: selectedSources.length ? selectedSources.join(",") : "US_VISA",
+    taskOrder: selectedTaskOrders.length ? selectedTaskOrders.join(",") : undefined,
+    country: selectedCountries.length ? selectedCountries.join(",") : undefined,
+    skill: selectedSkills.length ? selectedSkills.join(",") : undefined,
+    taskOrderVersionId: selectedVersion,
+  }), [selectedDate, selectedSources, selectedTaskOrders, selectedCountries, selectedSkills, selectedVersion]);
+  const { reportData, isLoading, fetchError, refresh: fetchReport } =
+    useEodDailyReport(getChatReport, reportParams, "Failed to load Chat Report from server.");
 
   useEffect(() => {
     let isMounted = true;
@@ -210,7 +182,7 @@ export default function ChatReportsPage() {
   }, [filteredData]);
 
   const summaryCards = [
-    { label: "Date", value: selectedDate ? formatDisplayDate(selectedDate) : "All Dates", icon: Calendar },
+    { label: "Date", value: formatDisplayDate(selectedDate), icon: Calendar },
     { label: "Chats Received", value: totals.received.toLocaleString(), icon: MessageCircle },
     { label: "Chats Answered", value: totals.answered.toLocaleString(), icon: MessageSquareCheck },
     { label: "No Response", value: totals.noResponse.toLocaleString(), icon: MessageSquareOff },
@@ -232,7 +204,7 @@ export default function ChatReportsPage() {
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <AppHeader
-          title="Chat Reports"
+          title="Chats EOD"
           subtitle="Workforce Management System"
           userName={userName}
           onMenuClick={() => dashboard.setIsMobileSidebarOpen(true)}
@@ -293,7 +265,9 @@ export default function ChatReportsPage() {
               <DatePicker
                 label="Select Date"
                 value={selectedDate}
-                onChange={(value) => setSelectedDate(value || "")}
+                onChange={(value) => setSelectedDate(value || formatManilaDate())}
+                getTodayDate={formatManilaDate}
+                resetOnClear
               />
 
               <div className="w-full">
@@ -333,7 +307,7 @@ export default function ChatReportsPage() {
                   </div>
                 ) : (
                   <div className="mt-0.5 text-base sm:text-lg font-bold text-slate-900 leading-snug">
-                    {isLoading ? <div className="my-0.5 h-6 w-16 animate-pulse rounded bg-slate-200" /> : value}
+                    {isLoading ? <div className="my-0.5 h-6 w-16 animate-pulse rounded bg-slate-200" /> : filteredData.length === 0 ? "—" : value}
                   </div>
                 )}
               </div>
@@ -385,7 +359,7 @@ export default function ChatReportsPage() {
                       </tr>
                     </>
                   ) : (
-                    <tr><td colSpan={7} className="py-24 text-center text-sm text-slate-400">No chat records found for the selected filters.</td></tr>
+                    <tr><td colSpan={7} className="py-24 text-center text-sm text-slate-400">{fetchError ? "Unable to load chats for the selected date." : `No chat records found for ${formatDisplayDate(selectedDate)} and the selected filters.`}</td></tr>
                   )}
                 </tbody>
               </table>

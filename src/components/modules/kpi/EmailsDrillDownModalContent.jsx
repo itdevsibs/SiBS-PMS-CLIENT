@@ -108,6 +108,7 @@ export default function EmailsDrillDownModalContent({
   selectedIndex = 0,
   filters = {},
   targets = {},
+  standalone = false,
 }) {
   const activeItem = series[selectedIndex] || null;
   const [rows, setRows] = useState([]);
@@ -178,7 +179,7 @@ export default function EmailsDrillDownModalContent({
 
   useEffect(() => {
     const el = tableContainerRef.current;
-    if (!el || reportView !== "report1") return undefined;
+    if (standalone || !el || reportView !== "report1") return undefined;
 
     const updatePageSize = () => {
       const headerHeight = el.querySelector("thead")?.getBoundingClientRect().height || 34;
@@ -192,7 +193,7 @@ export default function EmailsDrillDownModalContent({
     const observer = new ResizeObserver(updatePageSize);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [isLoading, rows.length, reportView]);
+  }, [isLoading, rows.length, reportView, standalone]);
 
   const countryOptions = useMemo(() => {
     const set = new Set();
@@ -246,6 +247,7 @@ export default function EmailsDrillDownModalContent({
     };
   }, [filteredRows]);
 
+  const eodNoData = standalone && filteredRows.length === 0;
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
   const safePage = Math.min(currentPage, totalPages);
   const startIdx = (safePage - 1) * pageSize;
@@ -253,11 +255,11 @@ export default function EmailsDrillDownModalContent({
 
   useEffect(() => {
     const el = tableContainerRef.current;
-    if (!el || isLoading || reportView !== "report1") return;
+    if (standalone || !el || isLoading || reportView !== "report1") return;
     if (el.scrollHeight > el.clientHeight + 1 && pageSize > 5) {
       setPageSize((prev) => prev - 1);
     }
-  }, [pageSize, safePage, isLoading, filteredRows.length, reportView]);
+  }, [pageSize, safePage, isLoading, filteredRows.length, reportView, standalone]);
 
   const pageNumbers = useMemo(() => {
     const pages = [];
@@ -279,7 +281,7 @@ export default function EmailsDrillDownModalContent({
   const targetErrPct = Number(targets?.errPct ?? 95);
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2.5">
+    <div className={standalone ? "flex min-h-[360px] flex-1 flex-col gap-2.5" : "flex h-full min-h-0 flex-col gap-2.5"}>
       {/* Top Toolbar: Search + Country Filter + Report 1/2 Toggle + Date Range */}
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 bg-white px-3.5 py-2 shadow-2xs">
         <div className="flex flex-wrap items-center gap-2">
@@ -317,7 +319,7 @@ export default function EmailsDrillDownModalContent({
             ))}
           </select>
 
-          <div
+          {!standalone && <div
             className="inline-flex items-center rounded border border-slate-300 bg-slate-100 p-0.5"
             role="group"
             aria-label="Report view toggle"
@@ -350,7 +352,7 @@ export default function EmailsDrillDownModalContent({
             >
               Report 2
             </button>
-          </div>
+          </div>}
 
           {(selectedCountry || searchQuery) ? (
             <button
@@ -370,49 +372,49 @@ export default function EmailsDrillDownModalContent({
         <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
           {dateFrom && dateTo ? (
             <span>
-              Date Range: <strong className="text-[#103B63]">{dateFrom}</strong> to{" "}
-              <strong className="text-[#103B63]">{dateTo}</strong>
+              {standalone ? "Report Date: " : "Date Range: "}<strong className="text-[#103B63]">{dateFrom}</strong>{!standalone && <> to{" "}
+              <strong className="text-[#103B63]">{dateTo}</strong></>}
             </span>
           ) : null}
         </div>
       </div>
 
       {/* 5 Live Summary Cards */}
-      <div className="shrink-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+      {!(standalone && error) && <div className="shrink-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
         <div className="rounded border border-slate-200 bg-white px-3 py-2 shadow-2xs">
           <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
             Email Volume
           </div>
           <div className="mt-0.5 text-lg font-black text-[#103B63] tabular-nums">
-            {isLoading ? "--" : summary.emailVolume.toLocaleString()}
+            {isLoading ? "--" : eodNoData ? "—" : summary.emailVolume.toLocaleString()}
           </div>
         </div>
 
         <div className="rounded border border-slate-200 bg-white px-3 py-2 shadow-2xs">
           <div className="flex items-center justify-between gap-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
             <span>Resolved</span>
-            {!isLoading ? (
+            {!isLoading && !eodNoData ? (
               <span className="text-[10px] font-bold text-emerald-700">
                 {summary.errPct.toFixed(2)}%
               </span>
             ) : null}
           </div>
           <div className="mt-0.5 text-lg font-black text-emerald-600 tabular-nums">
-            {isLoading ? "--" : summary.resolved.toLocaleString()}
+            {isLoading ? "--" : eodNoData ? "—" : summary.resolved.toLocaleString()}
           </div>
         </div>
 
         <div className="rounded border border-slate-200 bg-white px-3 py-2 shadow-2xs">
           <div className="flex items-center justify-between gap-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
             <span>Unresolved</span>
-            {!isLoading ? (
+            {!isLoading && !eodNoData ? (
               <span className="text-[10px] font-bold text-rose-600">
                 {summary.unresolvedPct.toFixed(2)}%
               </span>
             ) : null}
           </div>
           <div className="mt-0.5 text-lg font-black text-rose-600 tabular-nums">
-            {isLoading ? "--" : summary.unresolved.toLocaleString()}
+            {isLoading ? "--" : eodNoData ? "—" : summary.unresolved.toLocaleString()}
           </div>
         </div>
 
@@ -421,7 +423,7 @@ export default function EmailsDrillDownModalContent({
             Resolved Within SL
           </div>
           <div className="mt-0.5 text-lg font-black text-[#0b3b68] tabular-nums">
-            {isLoading ? "--" : summary.resolvedWithinSla.toLocaleString()}
+            {isLoading ? "--" : eodNoData ? "—" : summary.resolvedWithinSla.toLocaleString()}
           </div>
         </div>
 
@@ -431,17 +433,17 @@ export default function EmailsDrillDownModalContent({
           </div>
           <div
             className={`mt-0.5 text-lg font-black tabular-nums ${
-              isLoading
+              isLoading || eodNoData
                 ? "text-slate-400"
                 : summary.serviceLevelPct >= targetSlPct
                 ? "text-emerald-600"
                 : "text-amber-600"
             }`}
           >
-            {isLoading ? "--" : `${summary.serviceLevelPct.toFixed(2)}%`}
+            {isLoading ? "--" : eodNoData ? "—" : `${summary.serviceLevelPct.toFixed(2)}%`}
           </div>
         </div>
-      </div>
+      </div>}
 
       {reportView === "report2" ? (
         (() => {
@@ -632,7 +634,7 @@ export default function EmailsDrillDownModalContent({
       ) : (
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden rounded border border-slate-200 bg-white shadow-2xs">
           {/* Table Area */}
-          <div ref={tableContainerRef} className="flex-1 min-h-0 overflow-hidden">
+          <div ref={tableContainerRef} className={standalone ? "flex-1 min-h-[240px] overflow-auto" : "flex-1 min-h-0 overflow-hidden"}>
             {error ? (
               <div className="flex h-full items-center justify-center p-6">
                 <div className="flex items-center gap-2 rounded border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">

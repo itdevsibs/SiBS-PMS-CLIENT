@@ -15,6 +15,8 @@ import {
 
 import {
   buildCalendarDays,
+  canNavigateCalendarMonth,
+  isDateWithinBounds,
   formatDateForDisplay,
   getMonthLabel,
   getTodayIso,
@@ -50,6 +52,11 @@ export default function DatePicker({
   className = "",
   labelClassName = "",
   buttonClassName = "",
+  getTodayDate = getTodayIso,
+  resetOnClear = false,
+  minDate,
+  maxDate,
+  ariaLabel,
 }) {
   const triggerRef = useRef(null);
   const dropdownRef = useRef(null);
@@ -58,7 +65,9 @@ export default function DatePicker({
   const [view, setView] = useState(() => getInitialView(value));
   const [dropdownPosition, setDropdownPosition] = useState({ top: 0, left: 0 });
 
-  const todayIso = getTodayIso();
+  const todayIso = getTodayDate();
+  const todayAllowed = !disabled && isDateWithinBounds(todayIso, minDate, maxDate);
+  const canMove = amount => !disabled && canNavigateCalendarMonth(view.year, view.month, amount, minDate, maxDate);
 
   const days = useMemo(
     () => buildCalendarDays(view.year, view.month),
@@ -136,24 +145,31 @@ export default function DatePicker({
   };
 
   const moveMonth = (amount) => {
-    setView((current) => shiftMonth(current.year, current.month, amount));
+    if (canMove(amount)) setView((current) => shiftMonth(current.year, current.month, amount));
   };
 
   const chooseDate = (iso, year, month) => {
+    if (disabled || !isDateWithinBounds(iso, minDate, maxDate)) return;
     onChange(iso);
     setView({ year, month });
     setIsOpen(false);
   };
 
   const chooseToday = () => {
-    const parsed = parseIsoDate(todayIso);
-    if (!parsed) return;
-    onChange(todayIso);
+    const currentToday = getTodayDate();
+    const parsed = parseIsoDate(currentToday);
+    if (disabled || !parsed || !isDateWithinBounds(currentToday, minDate, maxDate)) return;
+    onChange(currentToday);
     setView({ year: parsed.year, month: parsed.month });
     setIsOpen(false);
   };
 
   const clearDate = () => {
+    if (disabled) return;
+    if (resetOnClear) {
+      chooseToday();
+      return;
+    }
     onChange("");
     setIsOpen(false);
   };
@@ -176,6 +192,7 @@ export default function DatePicker({
         type="button"
         onClick={openCalendar}
         disabled={disabled}
+        aria-label={ariaLabel || label}
         aria-haspopup="dialog"
         aria-expanded={isOpen}
         className={`group flex ${
@@ -211,7 +228,7 @@ export default function DatePicker({
           <div
             ref={dropdownRef}
             role="dialog"
-            aria-label={`${label} calendar`}
+            aria-label={`${ariaLabel || label || "Date"} calendar`}
             style={{
               position: "fixed",
               top: `${dropdownPosition.top}px`,
@@ -225,7 +242,8 @@ export default function DatePicker({
               <button
                 type="button"
                 onClick={() => moveMonth(-1)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-sibs-primary-1 transition hover:bg-white hover:shadow-sm"
+                disabled={!canMove(-1)}
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-sibs-primary-1 transition hover:bg-white hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-40"
                 aria-label="Previous month"
               >
                 <ChevronLeft size={17} />
@@ -244,7 +262,8 @@ export default function DatePicker({
               <button
                 type="button"
                 onClick={() => moveMonth(1)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-sibs-primary-1 transition hover:bg-white hover:shadow-sm"
+                disabled={!canMove(1)}
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-sibs-primary-1 transition hover:bg-white hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-40"
                 aria-label="Next month"
               >
                 <ChevronRight size={17} />
@@ -267,15 +286,17 @@ export default function DatePicker({
                 {days.map((day) => {
                   const isSelected = day.iso === value;
                   const isToday = day.iso === todayIso;
+                  const dayDisabled = disabled || !isDateWithinBounds(day.iso, minDate, maxDate);
 
                   return (
                     <button
                       key={day.iso}
                       type="button"
+                      disabled={dayDisabled}
                       onClick={() =>
                         chooseDate(day.iso, day.year, day.month)
                       }
-                      className={`relative flex aspect-square items-center justify-center rounded-lg text-xs font-bold transition-all duration-150 cursor-pointer ${
+                      className={`relative flex aspect-square items-center justify-center rounded-lg text-xs font-bold transition-all duration-150 cursor-pointer disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:scale-100 ${
                         isSelected
                           ? "bg-sibs-primary-1 text-white shadow-md ring-2 ring-sibs-primary-1/30"
                           : day.inCurrentMonth
@@ -298,15 +319,17 @@ export default function DatePicker({
               <button
                 type="button"
                 onClick={clearDate}
-                className="rounded-lg px-2.5 py-1.5 text-xs font-bold text-sibs-tertiary-5 transition hover:bg-white hover:text-sibs-primary-1"
+                disabled={disabled || (resetOnClear && !todayAllowed)}
+                className="rounded-lg px-2.5 py-1.5 text-xs font-bold text-sibs-tertiary-5 transition hover:bg-white hover:text-sibs-primary-1 disabled:opacity-40"
               >
-                Clear
+                {resetOnClear ? "Reset" : "Clear"}
               </button>
 
               <button
                 type="button"
                 onClick={chooseToday}
-                className="rounded-lg bg-sibs-primary-3/60 px-3.5 py-1.5 text-xs font-extrabold text-sibs-primary-1 transition hover:bg-sibs-primary-3 hover:shadow-sm"
+                disabled={!todayAllowed}
+                className="rounded-lg bg-sibs-primary-3/60 px-3.5 py-1.5 text-xs font-extrabold text-sibs-primary-1 transition hover:bg-sibs-primary-3 hover:shadow-sm disabled:opacity-40"
               >
                 Today
               </button>

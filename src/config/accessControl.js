@@ -29,6 +29,7 @@ export const PERMISSIONS = Object.freeze({
   WFM_KPI_TARGET_SETTINGS: "WFM_KPI_TARGET_SETTINGS",
   VIEW_EMPLOYEE_LEDGER: "VIEW_EMPLOYEE_LEDGER",
   VIEW_OCCUPANCY: "VIEW_OCCUPANCY",
+  VIEW_US_VISA_EMPLOYEE_KPI: "VIEW_US_VISA_EMPLOYEE_KPI",
   VIEW_ATTENDANCE_SHEET: "VIEW_ATTENDANCE_SHEET",
   VIEW_CALLS_REPORT: "VIEW_CALLS_REPORT",
   VIEW_CHAT_REPORT: "VIEW_CHAT_REPORT",
@@ -133,6 +134,9 @@ const PERMISSION_RULES = Object.freeze({
       ACCESS.SOM,
       ACCESS.MASTER_DATA,
     ],
+  },
+  [PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI]: {
+    access: [ACCESS.SUPER_ADMIN, ACCESS.WFM],
   },
   [PERMISSIONS.VIEW_OCCUPANCY]: {
     access: [
@@ -270,6 +274,34 @@ export const DASHBOARD_MODULES = Object.freeze([
     ],
   },
   {
+    key: "eod-report",
+    name: "EOD Report",
+    iconKey: "bar-chart",
+    submodules: [
+      {
+        key: "eod-calls",
+        name: "Calls",
+        iconKey: "phone-call",
+        path: "/eod-report/calls",
+        permission: PERMISSIONS.VIEW_CALLS_REPORT,
+      },
+      {
+        key: "eod-emails",
+        name: "Emails",
+        iconKey: "mail",
+        path: "/eod-report/emails",
+        permission: PERMISSIONS.VIEW_WOW_REPORT,
+      },
+      {
+        key: "eod-chats",
+        name: "Chats",
+        iconKey: "message-circle",
+        path: "/eod-report/chats",
+        permission: PERMISSIONS.VIEW_CHAT_REPORT,
+      },
+    ],
+  },
+  {
     key: "workforce-management",
     name: "Workforce Management",
     iconKey: "users-round",
@@ -325,19 +357,33 @@ export const DASHBOARD_MODULES = Object.freeze([
         path: "/attendance-sheet",
         permission: PERMISSIONS.VIEW_ATTENDANCE_SHEET,
       },
+    ],
+  },
+  {
+    key: "employee-kpi-management",
+    name: "Employee KPI Management",
+    iconKey: "clipboard-list",
+    submodules: [
       {
-        key: "calls-report",
-        name: "Calls Report",
-        iconKey: "phone-call",
-        path: "/calls-report",
-        permission: PERMISSIONS.VIEW_CALLS_REPORT,
+        key: "employee-summary",
+        name: "Employee Summary",
+        iconKey: "clipboard-list",
+        path: "/employee-kpi/summary",
+        permission: PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI,
       },
       {
-        key: "chat-reports",
-        name: "Chat Reports",
-        iconKey: "message-circle",
-        path: "/chat-reports",
-        permission: PERMISSIONS.VIEW_CHAT_REPORT,
+        key: "employee-kpi-report",
+        name: "Employee KPI",
+        iconKey: "bar-chart",
+        path: "/employee-kpi/report",
+        permission: PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI,
+      },
+      {
+        key: "employee-incentives",
+        name: "Incentive Management",
+        iconKey: "bar-chart",
+        path: "/employee-kpi/incentives",
+        permission: PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI,
       },
     ],
   },
@@ -505,11 +551,12 @@ export const DASHBOARD_MODULES = Object.freeze([
 ]);
 
 const ROUTE_PERMISSION_RULES = Object.freeze([
+  { paths: ["/employee-kpi/summary", "/employee-kpi/report", "/employee-kpi/incentives"], permission: PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI },
   { paths: ["/agent"], permission: PERMISSIONS.VIEW_OWN_PERFORMANCE },
   { paths: ["/tl"], permission: PERMISSIONS.VIEW_TEAM_PERFORMANCE },
   { paths: ["/om"], permission: PERMISSIONS.VIEW_OPERATIONS_PERFORMANCE },
   {
-    paths: ["/bod", "/som", "/view-graphs", "/ai-report/view-graphs"],
+    paths: ["/bod", "/som", "/view-graphs", "/ai-report/view-graphs", "/eod-report/emails"],
     permission: PERMISSIONS.VIEW_WOW_REPORT,
   },
   { paths: ["/import-data"], permission: PERMISSIONS.WFM_IMPORT_DATA },
@@ -540,11 +587,11 @@ const ROUTE_PERMISSION_RULES = Object.freeze([
     permission: PERMISSIONS.VIEW_ATTENDANCE_SHEET,
   },
   {
-    paths: ["/calls-report", "/ai-report/calls-report"],
+    paths: ["/calls-report", "/ai-report/calls-report", "/eod-report/calls"],
     permission: PERMISSIONS.VIEW_CALLS_REPORT,
   },
   {
-    paths: ["/chat-reports", "/ai-report/chat-reports"],
+    paths: ["/chat-reports", "/ai-report/chat-reports", "/eod-report/chats"],
     permission: PERMISSIONS.VIEW_CHAT_REPORT,
   },
   {
@@ -699,6 +746,8 @@ export function normalizeDashboardPath(path) {
     "/dashboard/occupancy": "/occupancy",
     "/dashboard/wfm/occupancy": "/occupancy",
     "/som/dashboard": "/som",
+    "/calls-report": "/eod-report/calls",
+    "/chat-reports": "/eod-report/chats",
   };
 
   return `${mappings[pathname] || pathname}${suffix}`;
@@ -711,6 +760,15 @@ export function hasPermissionForUser(user, permission) {
   const chosen = String(user?.chosenInterface || "").toLowerCase();
   if (chosen.includes("front") || chosen.includes("frontstep")) {
     if (permission === PERMISSIONS.VIEW_FRONTSTEPS) return true;
+  }
+
+  // Match the API's explicit access-level policy; assigned-account fallback
+  // alone does not establish individual KPI access. The backend verifies JWT type.
+  if (permission === PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI) {
+    const claim = user.adminAccess ?? user.admin_access;
+    const level = typeof claim === "number" || (typeof claim === "string" && /^\d+$/.test(claim)) ? Number(claim) : 0;
+    return [ACCESS.SUPER_ADMIN, ACCESS.WFM].includes(level) &&
+      !chosen.includes("front") && user.tokenType === "admin";
   }
 
   const rule = PERMISSION_RULES[permission];

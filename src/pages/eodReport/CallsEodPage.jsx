@@ -1,3 +1,5 @@
+import { formatManilaDate, exactEodDateRange } from "./eodDate.js";
+import useEodDailyReport from "./useEodDailyReport.js";
 import { callRate, completeCallSum, formatCallRate } from "@/components/modules/kpi/callRate.js";
 import React, { useEffect, useMemo, useState } from "react";
 import AdminSidebar from "@/components/common/layout/AdminSidebar";
@@ -33,17 +35,6 @@ import {
   X,
 } from "lucide-react";
 
-function formatManilaDate(date = new Date()) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Manila",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
-  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
-  return `${values.year}-${values.month}-${values.day}`;
-}
-
 function formatDisplayDate(dateStr) {
   if (!dateStr) return "—";
   const [year, month, day] = dateStr.split("-").map(Number);
@@ -66,7 +57,7 @@ function formatSourceAht(seconds) {
   return hours ? `${pad(hours)}:${pad(minutes)}:${pad(secondsPart)}` : `${pad(minutes)}:${pad(secondsPart)}`;
 }
 
-export default function CallsReportPage() {
+export default function CallsEodPage() {
   const dashboard = useDashboardPage();
 
   const userName =
@@ -87,10 +78,6 @@ export default function CallsReportPage() {
   ];
 
   // States
-  const [reportData, setReportData] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [fetchError, setFetchError] = useState(null);
-  const [reportCoverage, setReportCoverage] = useState(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedDate, setSelectedDate] = useState(() => formatManilaDate()); // Default to today's date
   const [selectedSources, setSelectedSources] = useState([]); // Empty means all sources
@@ -106,44 +93,16 @@ export default function CallsReportPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
 
-  const fetchCallsReport = async () => {
-    setIsLoading(true);
-    setFetchError(null);
-    try {
-      const params = {
-        sourceSystem: selectedSources.length ? selectedSources.join(",") : "US_VISA",
-        taskOrder: selectedTaskOrders.length ? selectedTaskOrders.join(",") : undefined,
-        country: selectedCountries.length ? selectedCountries.join(",") : undefined,
-        skill: selectedSkills.length ? selectedSkills.join(",") : undefined,
-        taskOrderVersionId: selectedVersion,
-      };
-      if (selectedDate) {
-        params.date = selectedDate;
-      }
-      const [res] = await Promise.all([
-        getCallsReport(params),
-        new Promise((resolve) => setTimeout(resolve, 550)),
-      ]);
-      const rows = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
-      setReportData(rows);
-      setReportCoverage(res?.coverage || null);
-      if (res?.resolvedDate && res.resolvedDate !== selectedDate) {
-        setSelectedDate(res.resolvedDate);
-      }
-    } catch (err) {
-      console.error("Failed to load calls report:", err);
-      setReportCoverage(null);
-      setFetchError(
-        err?.response?.data?.message || err?.message || "Failed to load calls report from server.",
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void fetchCallsReport();
-  }, [selectedDate, selectedSources, selectedTaskOrders, selectedCountries, selectedSkills, selectedVersion]);
+  const reportParams = useMemo(() => ({
+    ...exactEodDateRange(selectedDate),
+    sourceSystem: selectedSources.length ? selectedSources.join(",") : "US_VISA",
+    taskOrder: selectedTaskOrders.length ? selectedTaskOrders.join(",") : undefined,
+    country: selectedCountries.length ? selectedCountries.join(",") : undefined,
+    skill: selectedSkills.length ? selectedSkills.join(",") : undefined,
+    taskOrderVersionId: selectedVersion,
+  }), [selectedDate, selectedSources, selectedTaskOrders, selectedCountries, selectedSkills, selectedVersion]);
+  const { reportData, isLoading, fetchError, refresh: fetchCallsReport } =
+    useEodDailyReport(getCallsReport, reportParams, "Failed to load calls report from server.");
 
   useEffect(() => {
     let isMounted = true;
@@ -237,7 +196,7 @@ export default function CallsReportPage() {
   // Reset page when filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, selectedSources, selectedTaskOrders, selectedCountries, selectedSkills]);
+  }, [searchTerm, selectedDate, selectedSources, selectedTaskOrders, selectedCountries, selectedSkills, selectedVersion]);
 
   // Paginated Rows
   const totalItems = filteredData.length;
@@ -289,7 +248,7 @@ export default function CallsReportPage() {
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <AppHeader
-          title="Calls Report"
+          title="Calls EOD"
           subtitle="Workforce Management System"
           userName={userName}
           onMenuClick={() => dashboard.setIsMobileSidebarOpen(true)}
@@ -363,7 +322,9 @@ export default function CallsReportPage() {
                 <DatePicker
                   label="Select Date"
                   value={selectedDate}
-                  onChange={(val) => setSelectedDate(val || "")}
+                  onChange={(val) => setSelectedDate(val || formatManilaDate())}
+                  getTodayDate={formatManilaDate}
+                  resetOnClear
                 />
               </div>
 
@@ -427,8 +388,8 @@ export default function CallsReportPage() {
                   <Calendar size={11} />
                 </div>
               </div>
-              <div className="mt-0.5 text-xs sm:text-sm font-extrabold text-sibs-primary-1 leading-snug truncate" title={selectedDate || "All Dates"}>
-                {selectedDate ? formatDisplayDate(selectedDate) : "All Dates"}
+              <div className="mt-0.5 text-xs sm:text-sm font-extrabold text-sibs-primary-1 leading-snug truncate" title={selectedDate}>
+                {formatDisplayDate(selectedDate)}
               </div>
             </div>
 
@@ -449,7 +410,7 @@ export default function CallsReportPage() {
                 {isLoading ? (
                   <div className="h-6 w-16 rounded bg-slate-200 animate-pulse my-0.5" />
                 ) : (
-                  totals.callsReceived.toLocaleString()
+                  filteredData.length === 0 ? "—" : totals.callsReceived.toLocaleString()
                 )}
               </div>
             </div>
@@ -471,7 +432,7 @@ export default function CallsReportPage() {
                 {isLoading ? (
                   <div className="h-6 w-16 rounded bg-slate-200 animate-pulse my-0.5" />
                 ) : (
-                  totals.callsAnswered.toLocaleString()
+                  filteredData.length === 0 ? "—" : totals.callsAnswered.toLocaleString()
                 )}
               </div>
             </div>
@@ -493,7 +454,7 @@ export default function CallsReportPage() {
                 {isLoading ? (
                   <div className="h-6 w-14 rounded bg-slate-200 animate-pulse my-0.5" />
                 ) : (
-                  totals.callsAbandoned === null ? "—" : totals.callsAbandoned.toLocaleString()
+                  filteredData.length === 0 ? "—" : totals.callsAbandoned === null ? "—" : totals.callsAbandoned.toLocaleString()
                 )}
               </div>
             </div>
@@ -515,7 +476,7 @@ export default function CallsReportPage() {
                 {isLoading ? (
                   <div className="h-6 w-14 rounded bg-slate-200 animate-pulse my-0.5" />
                 ) : (
-                  totals.aht
+                  filteredData.length === 0 ? "—" : totals.aht
                 )}
               </div>
             </div>
@@ -537,7 +498,7 @@ export default function CallsReportPage() {
                 {isLoading ? (
                   <div className="h-6 w-16 rounded bg-slate-200 animate-pulse my-0.5" />
                 ) : (
-                  totals.abandonedRate
+                  filteredData.length === 0 ? "—" : totals.abandonedRate
                 )}
               </div>
             </div>
@@ -559,7 +520,7 @@ export default function CallsReportPage() {
                 {isLoading ? (
                   <div className="h-6 w-16 rounded bg-slate-200 animate-pulse my-0.5" />
                 ) : (
-                  totals.sl
+                  filteredData.length === 0 ? "—" : totals.sl
                 )}
               </div>
             </div>
@@ -743,7 +704,7 @@ export default function CallsReportPage() {
                     <tr>
                       <td colSpan={11} className="py-24 text-center text-sm text-slate-400">
                         {reportData.length === 0
-                          ? "No calls recorded for the selected filters."
+                          ? fetchError ? "Unable to load calls for the selected date." : `No calls recorded for ${formatDisplayDate(selectedDate)} and the selected filters.`
                           : "No matching records found."}
                       </td>
                     </tr>

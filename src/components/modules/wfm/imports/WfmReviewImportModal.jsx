@@ -14,6 +14,7 @@ export default function WfmReviewImportModal({
   onConfirm,
 }) {
   const card = pendingReviewUpload?.card;
+  const isHeroDashOccupancy = card?.importProfileCode === "HERODASH_AGENT_OCCUPANCY";
   const requiresDates = Boolean(card?.requiresReportingPeriod);
   const completeDates = Boolean(reportDateFrom && reportDateTo && reportDateFrom <= reportDateTo);
   const incompleteDates = Boolean(reportDateFrom) !== Boolean(reportDateTo);
@@ -94,6 +95,15 @@ export default function WfmReviewImportModal({
             ? "Both dates are required for this source because the workbook does not provide a report date."
             : "Optional: leave both dates blank to use the reporting dates detected from the workbook."}
         </p>
+        {isHeroDashOccupancy && !incompleteDates && !invalidRange && (
+          <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700" aria-live="polite">
+            {completeDates && reportDateFrom === reportDateTo
+              ? `Production date: ${reportDateFrom}. Eligible daily records will be available to Occupancy and Utilization reports.`
+              : completeDates
+                ? "Multi-day period: production date stays empty. These totals are not daily report evidence."
+                : "For a daily export, select the same actual date in both fields. If left blank, the server uses verified workbook dates when available."}
+          </p>
+        )}
         {(incompleteDates || invalidRange) && (
           <p role="alert" className="text-xs font-semibold text-rose-600">
             {invalidRange
