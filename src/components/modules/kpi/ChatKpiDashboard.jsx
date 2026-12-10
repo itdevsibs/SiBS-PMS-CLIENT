@@ -1228,7 +1228,7 @@ export default function CallKpiDashboard({
       )}
       {data?.queueCoverage?.status === "COMPLETE" && (
         <p className="mb-1 text-[10px] text-slate-500">
-          Offered / Handled: Skill Statistics queue totals · Individual calls and current SLA / ASA: Calls EOD
+          Offered / Handled: Skill Statistics queue totals · Individual calls and current SLA / ASA: Call Details
         </p>
       )}
       {/* 7 Compact KPI Stat Cards */}

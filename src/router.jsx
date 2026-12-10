@@ -40,7 +40,7 @@ import TaskOrderLedger from "./pages/TaskOrderLedger/TaskOrderLedger";
 import UsVisaKpiTargetSettingsPage from "./pages/usVisaKpiConfig/UsVisaKpiTargetSettingsPage";
 import StaffingRequirementsPage from "./pages/workForceManagement/StaffingRequirementsPage";
 import TeamLeaderPage from "./pages/teamLeader/TeamLeaderPage";
-import WfmHistoryLogs from "./pages/workForceManagement/WfmHistoryLogs";
+import ImportHistoryPage from "./pages/workForceManagement/ImportHistoryPage";
 import WfmImportDataPage from "./pages/workForceManagement/WfmImportDataPage";
 import WfmImportedRepository from "./pages/workForceManagement/WfmImportedRepository";
 
@@ -131,10 +131,10 @@ const Router = () => {
         )}
       />
       <Route
-        path="/history"
+        path="/import-history"
         element={(
           <Protected permission={PERMISSIONS.WFM_HISTORY_LOGS}>
-            <WfmHistoryLogs />
+            <ImportHistoryPage />
           </Protected>
         )}
       />
@@ -418,8 +418,9 @@ const Router = () => {
       <Route path="/dashboard/wfm/view-graphs" element={<LegacyRedirect to="/view-graphs" />} />
       <Route path="/dashboard/wfm/import-data" element={<LegacyRedirect to="/import-data" />} />
       <Route path="/dashboard/wfm/import-repository" element={<LegacyRedirect to="/import-repository" />} />
-      <Route path="/dashboard/wfm/history" element={<LegacyRedirect to="/history" />} />
-      <Route path="/dashboard/wfm/history-logs" element={<LegacyRedirect to="/history" />} />
+      <Route path="/history" element={<LegacyRedirect to="/import-history" />} />
+      <Route path="/dashboard/wfm/history" element={<LegacyRedirect to="/import-history" />} />
+      <Route path="/dashboard/wfm/history-logs" element={<LegacyRedirect to="/import-history" />} />
       <Route path="/dashboard/wfm/staffing-requirements" element={<LegacyRedirect to="/staffing-requirements" />} />
       <Route path="/dashboard/wfm/task-order-ledger" element={<LegacyRedirect to="/task-order-ledger" />} />
       <Route path="/dashboard/wfm/skills-ledger" element={<LegacyRedirect to="/task-order-ledger" />} />

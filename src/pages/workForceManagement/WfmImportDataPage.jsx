@@ -13,7 +13,7 @@ import WfmImportPageHeader from "@/components/modules/wfm/imports/WfmImportPageH
 import WfmImportTwoColumnWorkspace from "@/components/modules/wfm/imports/WfmImportTwoColumnWorkspace";
 import useDashboardPage from "@/hooks/useDashboardPage";
 import { getAuthDisplayName } from "@/lib/auth";
-import { recordWfmHistoryLogQuietly } from "@/lib/axios/wfm-history-logs";
+import { recordLocalImportHistoryQuietly } from "@/lib/axios/import-history";
 import { removeWfmGraphReportsForUpload } from "@/lib/wfm-graph-reports";
 import { accountOptions, getRawDataCards } from "@/lib/wfm-raw-data-cards";
 import { getCallSkills } from "@/lib/axios/kpis";
@@ -314,7 +314,7 @@ function WfmImportDataPage() {
         upload: newUpload,
       });
 
-      void recordWfmHistoryLogQuietly({
+      if (!isUsVisa) void recordLocalImportHistoryQuietly({
         action: "imported",
         account: card.account,
         rawDataTitle: card.title,
@@ -513,7 +513,7 @@ function WfmImportDataPage() {
 
     setRemovedUpload(selectedUploadToRemove);
 
-    void recordWfmHistoryLogQuietly({
+    if (!batchIdentifier && (selectedUploadToRemove.account || activeOpenCard?.account) !== "US VISA") void recordLocalImportHistoryQuietly({
       action: "removed",
       account: selectedUploadToRemove.account || activeOpenCard?.account,
       rawDataTitle:
@@ -609,7 +609,7 @@ function WfmImportDataPage() {
           onLogoutClick={() => dashboard.setShowLogoutModal(true)}
         />
 
-        <div className="sibs-scrollbar flex-1 overflow-y-auto min-h-0 p-3.5 sm:p-4 bg-white flex flex-col gap-3">
+        <div className="sibs-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto bg-white p-3 sm:p-4 gap-3">
           <WfmImportSummaryBar
             importSummary={importSummary}
             onOpenWarnings={() => setIsWarningsModalOpen(true)}

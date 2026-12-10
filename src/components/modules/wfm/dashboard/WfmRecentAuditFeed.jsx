@@ -107,13 +107,13 @@ export default function WfmRecentAuditFeed({
         <div className="flex items-center gap-2 min-w-0">
           <ShieldCheck size={14} className="text-slate-500 shrink-0" />
           <h3 className="m-0 text-xs sm:text-[13px] font-bold text-slate-800">
-            Audit Trail
+            Recent Import Activity
           </h3>
         </div>
 
         <button
           type="button"
-          onClick={() => navigate("/history")}
+          onClick={() => navigate("/import-history")}
           className="inline-flex items-center gap-1 text-[11px] font-bold text-sibs-primary-1 hover:text-sibs-primary-2 cursor-pointer transition-colors"
         >
           <span>All Logs</span>
@@ -132,7 +132,7 @@ export default function WfmRecentAuditFeed({
         ) : logs.length === 0 ? (
           <div className="py-10 text-center text-xs text-slate-400">
             <History className="mx-auto mb-1.5 h-6 w-6 text-slate-300" />
-            No WFM audit actions recorded yet.
+            No import activities recorded yet.
           </div>
         ) : (
           <div className="divide-y divide-slate-100">
@@ -182,10 +182,10 @@ export default function WfmRecentAuditFeed({
         <div className="pt-2.5 mt-2 border-t border-slate-100 flex items-center justify-end text-xs">
           <button
             type="button"
-            onClick={() => navigate("/history")}
+            onClick={() => navigate("/import-history")}
             className="inline-flex items-center gap-1 text-[11px] font-bold text-sibs-primary-1 hover:text-sibs-primary-2 cursor-pointer transition-colors"
           >
-            <span>Full History Logs</span>
+            <span>View Import History</span>
             <ArrowRight size={11} />
           </button>
         </div>

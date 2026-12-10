@@ -127,15 +127,15 @@ export default function WfmReadOnlyExcelModal({
     const label = (batch?.groupLabel || "").toUpperCase();
     const text = `${batch?.rawDataTitle || ""} ${batch?.fileName || ""} ${batch?.importProfileName || ""}`.toUpperCase();
     return (
-      label.includes("CALL REPORT") ||
-      label.includes("CHAT REPORT") ||
+      label.includes("CALL DETAILS") || label.includes("CALL REPORT") ||
+      label.includes("CHAT DETAILS") || label.includes("CHAT REPORT") ||
       label.includes("AGENT") ||
       label.includes("EMAIL") ||
       label.includes("QUALITY") ||
-      text.includes("CALL REPORT") ||
-      text.includes("CALL_REPORT_EOD") ||
-      text.includes("CHAT REPORT") ||
-      text.includes("CHAT_REPORT_EOD") ||
+      text.includes("CALL DETAILS") || text.includes("CALL REPORT") ||
+      text.includes("CALL_DETAILS") || text.includes("CALL_REPORT_EOD") ||
+      text.includes("CHAT DETAILS") || text.includes("CHAT REPORT") ||
+      text.includes("CHAT_DETAILS") || text.includes("CHAT_REPORT_EOD") ||
       text.includes("AGENT LEVEL") ||
       text.includes("AGENT OCCUPANCY") ||
       text.includes("EMAIL") ||
@@ -619,17 +619,17 @@ export default function WfmReadOnlyExcelModal({
                                     : "bg-slate-200 text-slate-700 border border-slate-300/60"
                               }`}
                               title={row.rowType === "SIBS"
-                                ? "SIBS Employee (Matched)"
+                                ? row.resolutionType === "MAP_EMPLOYEE" ? `Manually mapped · ${row.sibsId}` : "SIBS Employee (Matched)"
                                 : row.rowType === "NON_SIBS"
-                                  ? `Non-SIBS (${row.mappingStatus})`
+                                  ? row.resolutionType === "CONFIRM_NON_SIBS" ? "Confirmed Non-SiBS" : `Unresolved (${row.mappingStatus})`
                                   : row.rowType === "DUPLICATE"
                                     ? "Duplicate raw row; not classified as Non-SIBS"
                                     : row.rowType === "INVALID"
                                       ? "Invalid raw row; employee classification unavailable"
                                       : "Employee classification has not been verified"}
                             >
-                              {row.rowType === "SIBS" ? "SIBS"
-                                : row.rowType === "NON_SIBS" ? "NON-SIBS"
+                              {row.rowType === "SIBS" ? row.resolutionType === "MAP_EMPLOYEE" ? "MAPPED" : "SIBS"
+                                : row.rowType === "NON_SIBS" ? row.resolutionType === "CONFIRM_NON_SIBS" ? "CONFIRMED" : "UNMAPPED"
                                 : row.rowType === "DUPLICATE" ? "DUPLICATE"
                                 : row.rowType === "INVALID" ? "INVALID" : "UNVERIFIED"}
                             </span>

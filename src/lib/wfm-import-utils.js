@@ -137,7 +137,9 @@ export function getApiErrorMessage(error, card) {
   ) {
     const profileLabel = card?.title || "valid";
     const formatLabel = "Excel (.xlsx) or CSV (.csv)";
-    const reportTypeLabel = /quality/i.test(profileLabel)
+    const reportTypeLabel = card?.groupLabel === "CALL DETAILS" ? "Call Details"
+      : card?.groupLabel === "CHAT DETAILS" ? "Chat Details"
+      : /quality/i.test(profileLabel)
       ? "Quality Audit"
       : /email/i.test(profileLabel)
         ? "Email Raw Data"
@@ -148,9 +150,9 @@ export function getApiErrorMessage(error, card) {
             : /activity|productive.*break/i.test(profileLabel)
             ? "Agent Activity & Breaks"
             : /chat/i.test(profileLabel)
-              ? "Chat Report (EOD)"
+              ? "Chat Details"
               : /call/i.test(profileLabel)
-                ? "Call Report (EOD)"
+                ? "Call Details"
                 : /occupancy/i.test(profileLabel)
                   ? "Agent Occupancy"
                   : /agent/i.test(profileLabel)
@@ -439,12 +441,28 @@ export function writeJsonCache(key, value) {
   window.localStorage.setItem(key, JSON.stringify(value));
 }
 
+// Normalize presentation metadata, not filenames, batch IDs, or saved card IDs.
+function normalizeDetailMetadata(upload) {
+  const card = getRawDataCardByImportProfileCode(upload.importProfileCode)
+    || getRawDataCards("US VISA").find(c => c.id === upload.cardId);
+  if (!card || !["CALL DETAILS", "CHAT DETAILS"].includes(card.groupLabel)) return upload;
+  return {
+    ...upload,
+    groupLabel: card.groupLabel,
+    rawDataTitle: typeof upload.rawDataTitle === "string"
+      ? upload.rawDataTitle.replace(/(Call|Chat) Report \(EOD\)/gi, "$1 Details")
+      : upload.rawDataTitle,
+    importProfileCode: card.importProfileCode,
+    importProfileName: `${card.sourceLabel} ${card.groupLabel === "CALL DETAILS" ? "Call Details" : "Chat Details"}`,
+  };
+}
+
 export function normalizeUploadsByCard(uploadsByCard) {
   return Object.fromEntries(
     Object.entries(uploadsByCard || {}).map(([cardId, uploads]) => [
       cardId,
       Array.isArray(uploads)
-        ? uploads.map((upload, index) => ({
+        ? uploads.map((upload, index) => normalizeDetailMetadata({
           ...upload,
           id:
             upload.id ||
@@ -550,8 +568,10 @@ export function mapBatchToUpload(batch) {
     account,
     rawDataTitle,
     groupLabel: card.groupLabel || "SERVICE / QUEUE LEVEL",
-    importProfileCode: profileCode,
-    importProfileName: batch.importProfileName || rawDataTitle,
+    importProfileCode: card.importProfileCode || profileCode,
+    importProfileName: ["CALL DETAILS", "CHAT DETAILS"].includes(card.groupLabel)
+      ? `${card.sourceLabel} ${card.groupLabel === "CALL DETAILS" ? "Call Details" : "Chat Details"}`
+      : batch.importProfileName || rawDataTitle,
     sourceSystem: batch.sourceSystem || card.sourceLabel,
     taskOrderId: batch.taskOrderId || null,
     fileName: batch.sourceFilename,
@@ -580,8 +600,8 @@ export function mapBatchToUpload(batch) {
 }
 
 export const WARNING_CATEGORY_LABELS = [
-  "CALL REPORT (EOD)",
-  "CHAT REPORT (EOD)",
+  "CALL DETAILS",
+  "CHAT DETAILS",
   "SKILL STATISTICS",
   "DOCUMENTED CALLS",
   "SERVICE / QUEUE LEVEL",
@@ -600,11 +620,13 @@ export function getBatchCategory(batch) {
   const profileCard = getRawDataCardByImportProfileCode(batch.importProfileCode);
   const stableCard = getRawDataCards("US VISA").find((c) => c.id === batch.cardId);
   const identityCard = profileCard || stableCard;
-  if (["AGENT ACTIVITY & BREAKS", "AGENT LOGIN & LOGOUT"].includes(identityCard?.groupLabel)) {
+  if (["AGENT ACTIVITY & BREAKS", "AGENT LOGIN & LOGOUT", "CALL DETAILS", "CHAT DETAILS"].includes(identityCard?.groupLabel)) {
     return identityCard.groupLabel;
   }
   const reportIdentity = `${batch.importProfileCode || ""} ${batch.cardId || ""} ${batch.rawDataTitle || ""} ${batch.importProfileName || ""}`;
   if (!identityCard && /hero.*(?:login|logout)|agent[_ -]login[_ -]logout/i.test(reportIdentity)) return "AGENT LOGIN & LOGOUT";
+  if (/^CALL(?:S)?[ _-]+(?:REPORT(?: \(EOD\)|_EOD)?|EOD|DETAILS?)$/i.test(batch.groupLabel || "")) return "CALL DETAILS";
+  if (/^CHAT(?:S)?[ _-]+(?:REPORT(?: \(EOD\)|_EOD)?|EOD|DETAILS?)$/i.test(batch.groupLabel || "")) return "CHAT DETAILS";
   if (batch.groupLabel === "AGENT ACTIVITY - PRODUCTIVE BREAKS") return "AGENT ACTIVITY & BREAKS";
   if (batch.groupLabel && WARNING_CATEGORY_LABELS.includes(batch.groupLabel)) {
     return batch.groupLabel;
@@ -625,8 +647,8 @@ export function getBatchCategory(batch) {
 
   const text = `${batch.rawDataTitle || ""} ${batch.fileName || ""} ${batch.importProfileName || ""} ${batch.importProfileCode || ""}`.toLowerCase();
   if (text.includes("documented calls") || text.includes("documented_calls")) return "DOCUMENTED CALLS";
-  if (text.includes("call report") || text.includes("call_report_eod")) return "CALL REPORT (EOD)";
-  if (text.includes("chat report") || text.includes("chat_report_eod")) return "CHAT REPORT (EOD)";
+  if (/call[ _-]+(?:details?|report|eod)|calls[ _-]+eod/.test(text)) return "CALL DETAILS";
+  if (/chat[ _-]+(?:details?|report|eod)|chats[ _-]+eod/.test(text)) return "CHAT DETAILS";
   if (text.includes("quality") || text.includes("qa ")) return "QUALITY AUDIT";
   if (text.includes("email")) return "EMAIL LEVEL";
   if (text.includes("occupancy")) return "AGENT OCCUPANCY";
@@ -805,8 +827,8 @@ export function groupRawDataCards(cards = []) {
   const groupOrder = [
     "SKILL STATISTICS",
     "DOCUMENTED CALLS",
-    "CALL REPORT (EOD)",
-    "CHAT REPORT (EOD)",
+    "CALL DETAILS",
+    "CHAT DETAILS",
     "SERVICE / QUEUE LEVEL",
     "AGENT LEVEL",
     "AGENT OCCUPANCY",
@@ -839,10 +861,10 @@ export function groupRawDataCards(cards = []) {
 export function mapCalendarBatchToUpload(batch) {
   const mapped = mapBatchToUpload(batch);
   if (mapped) return mapped;
-  return {
+  return normalizeDetailMetadata({
     id: `batch-${batch.id}`, batchId: batch.id, batchCode: batch.batchCode,
     account: "US VISA", cardId: null,
-    rawDataTitle: batch.importProfileName || "Import",
+    rawDataTitle: (batch.importProfileName || "Import").replace(/(Call|Chat) Report \(EOD\)/gi, "$1 Details"),
     importProfileName: batch.importProfileName || "Import",
     importProfileCode: batch.importProfileCode || null,
     sourceSystem: batch.sourceSystem, fileName: batch.sourceFilename,
@@ -858,5 +880,5 @@ export function mapCalendarBatchToUpload(batch) {
     uploadedBy: batch.uploadedBy || null,
     uploaderName: batch.uploaderName || null,
     uploaderEmpId: batch.uploaderEmpId || batch.uploadedBy || null,
-  };
+  });
 }

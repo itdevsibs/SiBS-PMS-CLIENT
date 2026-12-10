@@ -7,6 +7,7 @@ const CARDS = [
   { key: "absent", field: "absent", label: "Absent", Icon: UserX, tone: "text-rose-700 bg-rose-50" },
   { key: "plannedLeave", field: "plannedLeave", label: "Planned Leave", Icon: CalendarDays, tone: "text-indigo-700 bg-indigo-50" },
   { key: "unplannedLeave", field: "unplannedLeave", label: "Unplanned Leave", Icon: CalendarClock, tone: "text-amber-700 bg-amber-50" },
+  { key: "pendingLeaveApproval", field: "pendingLeaveApproval", label: "Pending Leave Approval", Icon: CalendarClock, tone: "text-blue-700 bg-blue-50" },
   { key: "restDay", field: "restDay", label: "Rest Day", Icon: CalendarOff, tone: "text-slate-600 bg-slate-100" },
   { key: "noSchedule", field: "noSchedule", label: "No Schedule", Icon: CalendarClock, tone: "text-amber-700 bg-amber-50" },
 ];
@@ -20,7 +21,7 @@ export default function AttendanceSummaryCards({ summary, activeFilter = "all", 
 
   return (
     <section aria-label="Attendance summary cards" aria-busy={loading || progressive} className="shrink-0">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 2xl:grid-cols-8">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-9">
         {CARDS.map(({ key, field, label, Icon, tone }) => (
           <button
             key={key}

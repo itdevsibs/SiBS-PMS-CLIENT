@@ -219,3 +219,22 @@ export async function getUsVisaImportConfig() {
   const response = await api.get("/us-visa/imports/config");
   return response.data;
 }
+
+// Manual employee resolution uses only batch/group identifiers; the server
+// determines the canonical table, affected rows and selected employee identity.
+const mappingPath = batchId => `/us-visa/imports/${encodeURIComponent(batchId)}/employee-mapping`;
+export async function searchUsVisaMappingLedger(batchId,search,signal) {
+  return (await api.get(`${mappingPath(batchId)}/ledger`,{params:{search},...(signal?{signal}:{})})).data;
+}
+export async function previewUsVisaEmployeeResolution(batchId,groupKey,input) {
+  return (await api.post(`${mappingPath(batchId)}/${encodeURIComponent(groupKey)}/preview`,input)).data;
+}
+export async function resolveUsVisaEmployeeMapping(batchId,groupKey,input) {
+  return (await api.post(`${mappingPath(batchId)}/${encodeURIComponent(groupKey)}/resolve`,input)).data;
+}
+export async function listUsVisaEmployeeResolutions(batchId,params={}) {
+  return (await api.get(`${mappingPath(batchId)}/resolutions`,{params})).data;
+}
+export async function undoUsVisaEmployeeResolution(batchId,resolutionId) {
+  return (await api.post(`${mappingPath(batchId)}/resolutions/${encodeURIComponent(resolutionId)}/undo`,{})).data;
+}

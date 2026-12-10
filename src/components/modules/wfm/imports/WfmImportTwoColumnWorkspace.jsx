@@ -59,8 +59,8 @@ const REPORT_LEVELS_CONFIG = [
   },
   {
     id: "call-report-eod",
-    label: "CALL REPORT (EOD)",
-    displayName: "Call Report (EOD)",
+    label: "CALL DETAILS",
+    displayName: "Call Details",
     icon: PhoneCall,
     fallbackSourcesSummary: "FuseCom · FuseNet · HeroDash",
     supportedExtensions: "CSV, XLSX",
@@ -68,8 +68,8 @@ const REPORT_LEVELS_CONFIG = [
   },
   {
     id: "chat-report-eod",
-    label: "CHAT REPORT (EOD)",
-    displayName: "Chat Report (EOD)",
+    label: "CHAT DETAILS",
+    displayName: "Chat Details",
     icon: MessageSquare,
     fallbackSourcesSummary: "FuseCom · FuseNet · HeroDash",
     supportedExtensions: "CSV, XLSX",
@@ -330,7 +330,7 @@ export default function WfmImportTwoColumnWorkspace({
   }, [recentImports]);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[minmax(270px,0.29fr)_minmax(0,1fr)] gap-4 items-stretch shrink-0 lg:flex-1 lg:min-h-0">
+    <div className="grid grid-cols-1 lg:grid-cols-[minmax(270px,0.29fr)_minmax(0,1fr)] gap-3 items-stretch shrink-0 lg:flex-1 lg:min-h-0">
       {/* ================= LEFT PANEL: REPORT LEVELS ================= */}
       <section className="bg-white rounded-2xl border border-[#D7E1EE] p-3.5 sm:p-4 shadow-2xs flex flex-col h-[280px] sm:h-[340px] lg:h-full min-h-0 overflow-hidden shrink-0">
         <div className="mb-3 shrink-0">

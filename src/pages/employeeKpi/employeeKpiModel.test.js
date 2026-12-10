@@ -24,3 +24,15 @@ test('KPI request uses existing authenticated transport, strict query and cancel
 test('all three report children remain admin WFM/Super Admin only; no parent route',()=>{for(let level=0;level<=11;level++)for(const tokenType of ['admin','employee',undefined]){const u={adminAccess:level,tokenType};const allowed=tokenType==='admin'&&[7,9].includes(level);for(const path of ['/employee-kpi/summary','/employee-kpi/report','/employee-kpi/incentives'])assert.equal(canAccessDashboardPath(u,path),allowed);const g=getAllowedModules(u).find(x=>x.key==='employee-kpi-management');assert.equal(!!g,allowed);if(g)assert.deepEqual(g.submodules.map(x=>x.path),['/employee-kpi/summary','/employee-kpi/report','/employee-kpi/incentives']);assert.equal(canAccessDashboardPath(u,'/employee-kpi'),false);assert.equal(canAccessDashboardPath(u,'/employee-kpi/incentives'),allowed);}});
 test('page uses protected route, cancels requests, displays backend classification and rank, never persists data (static)',()=>{const router=readFileSync(new URL('../../router.jsx',import.meta.url),'utf8');assert.match(router,/path="\/employee-kpi\/report"[\s\S]*?<Protected permission=\{PERMISSIONS\.VIEW_US_VISA_EMPLOYEE_KPI\}>\s*<EmployeeKpiPage/);const p=readFileSync(new URL('./EmployeeKpiPage.jsx',import.meta.url),'utf8');for(const text of ['controller.abort()','if(!active)return','result?.key===requestKey','onConfirm={recalculate}','row.provisionalRank','row.referenceClassification','row.classification','row.totalPoints','component.points','data.configuration'])assert.ok(p.includes(text),text);assert.doesNotMatch(p,/localStorage|sessionStorage|\.reduce\(/);assert.match(p,/key=\{identity\}/);});
 test('errors are sanitized and distinguish authorization and cache invalidation',()=>{assert.match(kpiReportError({response:{status:403}}),/do not have access/);assert.match(kpiReportError({response:{status:409}}),/Source data changed/);assert.equal(kpiReportError(new Error('secret')),'Unable to retrieve Employee KPI. Retry the request.');});
+
+test('Employee KPI Management remains a top-level module directly after EOD Report for authorized users',()=>{
+ for(const level of [7,9]){
+  const modules=getAllowedModules({adminAccess:level,tokenType:'admin'});
+  const keys=modules.map(x=>x.key);
+  assert.ok(keys.includes('eod-report'));
+  assert.equal(keys[keys.indexOf('eod-report')+1],'employee-kpi-management');
+  assert.ok(keys.indexOf('employee-kpi-management')<keys.indexOf('workforce-management'));
+  assert.equal(keys.filter(key=>key==='employee-kpi-management').length,1);
+  assert.deepEqual(modules.find(x=>x.key==='employee-kpi-management').submodules.map(x=>x.path),['/employee-kpi/summary','/employee-kpi/report','/employee-kpi/incentives']);
+ }
+});

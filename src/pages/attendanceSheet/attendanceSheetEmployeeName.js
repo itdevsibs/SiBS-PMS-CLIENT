@@ -42,3 +42,16 @@ export function getAttendanceEmployeeName(row, accountName = null) {
   }
   return "—";
 }
+
+// Preserve display names; initials use first given name and surname.
+export function getAttendanceEmployeeInitials(name) {
+  if (typeof name !== "string") return "?";
+  const words = value => value.trim().split(/\s+/u).filter(word => /[\p{L}\p{N}]/u.test(word));
+  const initial = word => word?.match(/[\p{L}\p{N}]/u)?.[0] || "";
+  const [surname, ...given] = name.split(",");
+  const parts = words(name);
+  if (!parts.length) return "?";
+  const first = given.length ? words(given.join(" "))[0] : parts[0];
+  const last = given.length ? words(surname)[0] : parts.length > 1 ? parts.at(-1) : null;
+  return (initial(first) + initial(last)).toUpperCase() || "?";
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getAttendanceEmployeeName } from './attendanceSheetEmployeeName.js';
+import { getAttendanceEmployeeName, getAttendanceEmployeeInitials } from './attendanceSheetEmployeeName.js';
 
 test('accountName is never substituted for an absent employee name', () => {
   assert.equal(getAttendanceEmployeeName({ employeeUid: '1397', accountName: 'US Visa', status: 'Absent' }, 'US Visa'), '—');
@@ -18,4 +18,16 @@ test('specific employee names win; account labels are rejected', () => {
 test('does not trust a generic name field as an employee identity', () => {
   assert.equal(getAttendanceEmployeeName({ name: 'Jane Dela Cruz', accountName: 'US Visa' }, 'US Visa'), '—');
   assert.equal(getAttendanceEmployeeName({ employeeName: ' US_VISA ', accountName: 'US Visa' }, 'US Visa'), '—');
+});
+
+// Avatar fallback must not change the original employee display name.
+test('avatar initials handle given-name and surname-first display formats', () => {
+  assert.equal(getAttendanceEmployeeInitials('AGNES HANGAD'), 'AH');
+  assert.equal(getAttendanceEmployeeInitials('COMA, JESSIE BOY BONDAAN'), 'JC');
+  assert.equal(getAttendanceEmployeeInitials('MARIA MAYOT SUMABAL'), 'MS');
+});
+test('avatar initials handle a single name, whitespace, Unicode and missing names', () => {
+  assert.equal(getAttendanceEmployeeInitials('  Ñora  Álvarez  '), 'ÑÁ');
+  assert.equal(getAttendanceEmployeeInitials('Agnes'), 'A');
+  for (const name of [null, undefined, '', '—']) assert.equal(getAttendanceEmployeeInitials(name), '?');
 });

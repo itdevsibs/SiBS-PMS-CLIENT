@@ -10,7 +10,7 @@ const defaultRawDataTitles = Array.from(
 );
 
 // Account-specific cards shown on the WFM raw data upload cards.
-// Calls EOD and Skill Statistics are independent domains: individual calls vs queue totals.
+// Call Details and Skill Statistics are independent domains: individual calls vs queue totals.
 const accountRawDataCards = {
   "US VISA": [
     {
@@ -47,9 +47,9 @@ const accountRawDataCards = {
       id: "call-report-eod-fusecom",
       title: "FuseCom",
       sourceLabel: "FuseCom",
-      groupLabel: "CALL REPORT (EOD)",
+      groupLabel: "CALL DETAILS",
       taskOrders: [],
-      importProfileCode: "FUSECOM_CALL_REPORT_EOD",
+      importProfileCode: "FUSECOM_CALL_DETAILS",
       fileExtension: ".xlsx",
       acceptedFileTypes: ".xlsx",
       requiresTaskOrderSelection: false,
@@ -58,9 +58,9 @@ const accountRawDataCards = {
       id: "call-report-eod-fusenet",
       title: "FuseNet",
       sourceLabel: "FuseNet",
-      groupLabel: "CALL REPORT (EOD)",
+      groupLabel: "CALL DETAILS",
       taskOrders: [],
-      importProfileCode: "FUSENET_CALL_REPORT_EOD",
+      importProfileCode: "FUSENET_CALL_DETAILS",
       fileExtension: ".xlsx",
       acceptedFileTypes: ".xlsx",
       requiresTaskOrderSelection: false,
@@ -69,9 +69,9 @@ const accountRawDataCards = {
       id: "call-report-eod-herodash",
       title: "HeroDash",
       sourceLabel: "HeroDash",
-      groupLabel: "CALL REPORT (EOD)",
+      groupLabel: "CALL DETAILS",
       taskOrders: [],
-      importProfileCode: "HERODASH_CALL_REPORT_EOD",
+      importProfileCode: "HERODASH_CALL_DETAILS",
       fileExtension: ".xlsx",
       acceptedFileTypes: ".xlsx",
       requiresTaskOrderSelection: false,
@@ -80,9 +80,9 @@ const accountRawDataCards = {
       id: "chat-report-eod-fusecom",
       title: "FuseCom",
       sourceLabel: "FuseCom",
-      groupLabel: "CHAT REPORT (EOD)",
+      groupLabel: "CHAT DETAILS",
       taskOrders: [],
-      importProfileCode: "FUSECOM_CHAT_REPORT_EOD",
+      importProfileCode: "FUSECOM_CHAT_DETAILS",
       fileExtension: ".xlsx",
       acceptedFileTypes: ".xlsx",
       requiresTaskOrderSelection: false,
@@ -91,9 +91,9 @@ const accountRawDataCards = {
       id: "chat-report-eod-fusenet",
       title: "FuseNet",
       sourceLabel: "FuseNet",
-      groupLabel: "CHAT REPORT (EOD)",
+      groupLabel: "CHAT DETAILS",
       taskOrders: [],
-      importProfileCode: "FUSENET_CHAT_REPORT_EOD",
+      importProfileCode: "FUSENET_CHAT_DETAILS",
       fileExtension: ".xlsx",
       acceptedFileTypes: ".xlsx",
       requiresTaskOrderSelection: false,
@@ -102,9 +102,9 @@ const accountRawDataCards = {
       id: "chat-report-eod-herodash",
       title: "HeroDash",
       sourceLabel: "HeroDash",
-      groupLabel: "CHAT REPORT (EOD)",
+      groupLabel: "CHAT DETAILS",
       taskOrders: [],
-      importProfileCode: "HERODASH_CHAT_REPORT_EOD",
+      importProfileCode: "HERODASH_CHAT_DETAILS",
       fileExtension: ".xlsx",
       acceptedFileTypes: ".xlsx",
       requiresTaskOrderSelection: false,
@@ -311,7 +311,11 @@ function toCardShape(account, card, index) {
 }
 
 export function getRawDataCardByImportProfileCode(importProfileCode) {
-  const profileCode = String(importProfileCode || "").trim();
+  // Old cached profile codes resolve to the same stable card; new uploads use canonical codes.
+  const profileCode = String(importProfileCode || "").trim().replace(
+    /^(FUSECOM|FUSENET|HERODASH)_(CALL|CHAT)_REPORT_EOD$/,
+    "$1_$2_DETAILS",
+  );
   if (!profileCode) return null;
 
   for (const account of accountOptions) {

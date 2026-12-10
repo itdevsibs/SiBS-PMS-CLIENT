@@ -21,7 +21,7 @@ import ConfirmationModal from "@/components/common/ui/ConfirmationModal";
 import LoadingModal from "@/components/common/ui/LoadingModal";
 import useDashboardPage from "@/hooks/useDashboardPage";
 import { getUsVisaImportSummary } from "@/lib/axios/us-visa-imports";
-import { fetchWfmHistoryLogs } from "@/lib/axios/wfm-history-logs";
+import { fetchImportHistory } from "@/lib/axios/import-history";
 import { getCallKpis } from "@/lib/axios/kpis";
 
 function formatNumber(value) {
@@ -64,7 +64,7 @@ function WorkforceManagementPage() {
     actualEmails: 0,
   });
 
-  // Module 4: History Logs summary
+  // Module 4: Import History summary
   const [historyLogs, setHistoryLogs] = useState([]);
   const [historyTotal, setHistoryTotal] = useState(0);
 
@@ -158,7 +158,7 @@ function WorkforceManagementPage() {
         const [importRes, kpiRes, logsRes] = await Promise.allSettled([
           getUsVisaImportSummary({ account: "US VISA" }),
           getCallKpis({ grain: "weekly" }),
-          fetchWfmHistoryLogs({ limit: 12 }),
+          fetchImportHistory({ limit: 12 }),
         ]);
 
         if (importRes.status === "fulfilled" && importRes.value?.summary) {
@@ -171,9 +171,7 @@ function WorkforceManagementPage() {
 
         if (logsRes.status === "fulfilled" && logsRes.value?.data) {
           setHistoryLogs(Array.isArray(logsRes.value.data) ? logsRes.value.data : []);
-          if (logsRes.value.pagination?.total) {
-            setHistoryTotal(logsRes.value.pagination.total);
-          }
+          setHistoryTotal(Number(logsRes.value.pagination?.total ?? 0));
         }
       } catch (err) {
         console.warn("Module data fetch warning:", err?.message);
@@ -294,18 +292,18 @@ function WorkforceManagementPage() {
               </p>
             </div>
 
-            {/* Metric 4: History Logs */}
+            {/* Metric 4: Import History */}
             <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-xs transition hover:shadow-sm">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  History Logs
+                  Import History
                 </span>
                 <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
                   <History size={14} />
                 </span>
               </div>
               <p className="m-0 mt-2 text-xl sm:text-2xl font-bold tracking-tight text-sibs-primary-1">
-                {isLoading ? "--" : formatNumber(historyTotal || historyLogs.length || 18)}
+                {isLoading ? "--" : formatNumber(historyTotal)}
               </p>
               <p className="m-0 mt-1 flex items-center gap-1 text-[10.5px] font-bold text-slate-500">
                 <span className="text-indigo-600">Total Logs</span>
@@ -469,7 +467,7 @@ function WorkforceManagementPage() {
             </div>
           </div>
 
-          {/* Bottom Section: Full-Width Recent Activity */}
+          {/* Bottom Section: Full-Width Recent Import Activity */}
           <div className="w-full rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5 shadow-xs flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-3">
@@ -479,7 +477,7 @@ function WorkforceManagementPage() {
                   </div>
                   <div>
                     <h3 className="m-0 text-sm font-bold text-sibs-primary-1">
-                      Recent Activity
+                      Recent Import Activity
                     </h3>
                     <p className="m-0 text-[11px] font-semibold text-slate-400">
                       Latest system activities and updates
@@ -489,10 +487,10 @@ function WorkforceManagementPage() {
 
                 <button
                   type="button"
-                  onClick={() => navigate("/history")}
+                  onClick={() => navigate("/import-history")}
                   className="cursor-pointer text-xs font-bold text-sibs-primary-2 hover:underline inline-flex items-center gap-1.5"
                 >
-                  View History Logs <ArrowRight size={13} />
+                  View Import History <ArrowRight size={13} />
                 </button>
               </div>
 
@@ -549,10 +547,10 @@ function WorkforceManagementPage() {
 
               <button
                 type="button"
-                onClick={() => navigate("/history")}
+                onClick={() => navigate("/import-history")}
                 className="cursor-pointer text-xs font-bold text-slate-600 hover:text-sibs-primary-2 inline-flex items-center gap-1 transition-colors"
               >
-                <span>Go to History Logs</span>
+                <span>Go to Import History</span>
                 <ArrowRight size={12} />
               </button>
             </div>

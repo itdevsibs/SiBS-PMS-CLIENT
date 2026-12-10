@@ -20,8 +20,8 @@ import {
 } from "@/lib/wfm-import-utils";
 
 const REJECTED_LEVEL_ORDER = [
-  "CALL REPORT (EOD)",
-  "CHAT REPORT (EOD)",
+  "CALL DETAILS",
+  "CHAT DETAILS",
   "AGENT ACTIVITY & BREAKS",
   "AGENT LOGIN & LOGOUT",
   "AGENT PERFORMANCE BY SKILL",
@@ -97,8 +97,8 @@ export default function WfmRejectedModal({
 
   const levelCounts = useMemo(() => {
     const counts = {
-      "CALL REPORT (EOD)": 0,
-      "CHAT REPORT (EOD)": 0,
+      "CALL DETAILS": 0,
+      "CHAT DETAILS": 0,
       "AGENT ACTIVITY & BREAKS": 0,
       "AGENT LOGIN & LOGOUT": 0,
       "AGENT PERFORMANCE BY SKILL": 0,
@@ -125,12 +125,12 @@ export default function WfmRejectedModal({
         label: `ALL LEVEL (${filteredRejectedBatches.length})`,
       },
       {
-        value: "CALL REPORT (EOD)",
-        label: `CALL REPORT (EOD) (${levelCounts["CALL REPORT (EOD)"] || 0})`,
+        value: "CALL DETAILS",
+        label: `CALL DETAILS (${levelCounts["CALL DETAILS"] || 0})`,
       },
       {
-        value: "CHAT REPORT (EOD)",
-        label: `CHAT REPORT (EOD) (${levelCounts["CHAT REPORT (EOD)"] || 0})`,
+        value: "CHAT DETAILS",
+        label: `CHAT DETAILS (${levelCounts["CHAT DETAILS"] || 0})`,
       },
       {
         value: "AGENT ACTIVITY & BREAKS",

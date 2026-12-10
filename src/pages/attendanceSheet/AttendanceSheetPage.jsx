@@ -20,9 +20,34 @@ import useDashboardPage from "@/hooks/useDashboardPage";
 import {
   fetchAttendanceSheet,
   fetchAttendanceSheetAccounts,
+  getAttendanceProfileImageUrl,
 } from "@/lib/axios/attendance-sheet";
-import { getAttendanceEmployeeName } from "./attendanceSheetEmployeeName.js";
+import { getAttendanceEmployeeName, getAttendanceEmployeeInitials } from "./attendanceSheetEmployeeName.js";
 import AttendanceSummaryCards from "./AttendanceSummaryCards.jsx";
+import { getAttendanceVerificationWarning } from "./attendanceSheetStatus.js";
+import { formatAttendanceTime, getAttendancePunctuality } from "./attendanceSheetTime.js";
+
+// Local to the Attendance Sheet: native lazy loading with a stable initials fallback.
+function AttendanceEmployeeAvatar({ name, imageUrl }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <span aria-hidden="true" className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-[#eaf1fa] text-[11px] font-bold text-[#123953]">
+      {getAttendanceEmployeeInitials(name)}
+      {imageUrl && !failed && (
+        <img
+          src={imageUrl}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          crossOrigin="use-credentials"
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+          className="absolute inset-0 h-full w-full rounded-full object-cover"
+        />
+      )}
+    </span>
+  );
+}
 
 const ROLE_OPTIONS = [
   { value: "all", label: "All Roles" },
@@ -36,6 +61,8 @@ const STATUS_OPTIONS = [
   { value: "absent", label: "Absent" },
   { value: "plannedLeave", label: "Planned Leave" },
   { value: "unplannedLeave", label: "Unplanned Leave" },
+  { value: "pendingLeaveApproval", label: "Pending Leave Approval" },
+  { value: "leaveCoverageReview", label: "Leave Coverage Requires Review" },
   { value: "leaveUnavailable", label: "Leave Verification Unavailable" },
 ];
 
@@ -77,47 +104,26 @@ function normalizeEmployeeCode(value) {
     .trim();
 }
 
-function formatDateTime(value) {
-  if (!value) return "—";
-  const raw = String(value).trim();
-  if (
-    !raw ||
-    raw === "—" ||
-    raw.startsWith("0000-00-00") ||
-    raw.startsWith("1970-01-01 00:00:00")
-  ) {
-    return "—";
-  }
-
-  if (raw === "Rest Day") return "Rest Day";
-
-  // Match pure time like "14:00:00" or "14:00"
-  const timeOnlyMatch = raw.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
-  if (timeOnlyMatch) {
-    const hours = Number(timeOnlyMatch[1]);
-    const minutes = timeOnlyMatch[2];
-    const ampm = hours >= 12 ? "PM" : "AM";
-    const formattedHour = hours % 12 || 12;
-    return `${formattedHour}:${minutes} ${ampm}`;
-  }
-
-  const sqlMatch = raw.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::(\d{2}))?/);
-  if (sqlMatch) {
-    if (sqlMatch[1] === "0000-00-00") return "—";
-    return `${sqlMatch[1]} ${sqlMatch[2]}:${sqlMatch[3] || "00"}`;
-  }
-
-  const parsed = new Date(raw);
-  if (Number.isNaN(parsed.getTime())) return raw;
-
-  return parsed.toLocaleString("en-PH", {
-    year: "numeric",
-    month: "short",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
+// Small, inline indicators keep the existing table compact. These are observed
+// deviations, not official payroll deductions or a guarantee of total hours worked.
+function PunchTime({ value, indicator }) {
+  const formatted = formatAttendanceTime(value, { punch: true });
+  if (formatted === "—") return <span className="font-sans text-slate-400">—</span>;
+  const positive = indicator?.kind === "onTime" || indicator?.kind === "completed";
+  const Icon = positive ? CheckCircle2 : Clock;
+  const color = positive ? "text-emerald-700" : indicator?.kind === "late" ? "text-red-600" : "text-orange-700";
+  return (
+    <div className="flex flex-col gap-0.5">
+      <span className="font-mono">{formatted}</span>
+      {indicator && (
+        <span className={`inline-flex items-center gap-1 font-sans text-[11px] font-medium ${color}`}
+          title={indicator.kind === "completed" ? "Recorded logout reached the scheduled end; not a measure of hours worked." : "Observed schedule deviation; not a payroll or KPI adjustment."}>
+          <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
+          {indicator.label}
+        </span>
+      )}
+    </div>
+  );
 }
 
 function getValueByPath(object, fieldPath) {
@@ -218,6 +224,7 @@ function getAttendanceAccountName(row, responseMeta, selectedAccount) {
 }
 
 function getAttendanceLogin(row, responseMeta) {
+  if (row?.attendanceState) return row.firstLoginAt ?? null;
   const configuredField = responseMeta?.fieldConfiguration?.firstLogin;
   return (
     getValueByPath(row, configuredField) ??
@@ -236,6 +243,7 @@ function getAttendanceLogin(row, responseMeta) {
 }
 
 function getAttendanceLogout(row, responseMeta) {
+  if (row?.attendanceState) return row.lastLogoffAt ?? null;
   const configuredField = responseMeta?.fieldConfiguration?.lastLogoff;
   return (
     getValueByPath(row, configuredField) ??
@@ -646,7 +654,11 @@ export default function AttendanceSheetPage() {
     return () => controller.abort();
   }, [progressiveSession, progressiveComplete, selectedAccountId, selectedDate, roleFilter]);
 
+  const verificationWarning = !dataError && responseMeta?.roleFilter === roleFilter &&
+    String(responseMeta?.scope?.accountId) === String(selectedAccountId) && responseMeta?.attendanceDate === selectedDate
+    ? getAttendanceVerificationWarning(responseMeta?.performance) : null;
   const tableMinWidth = 1100;
+  const punctualityNow = new Date();
 
   return (
     <section className="font-jakarta flex h-screen max-h-[100dvh] min-h-screen overflow-hidden bg-[#eef3f7] text-sibs-primary-1">
@@ -693,10 +705,10 @@ export default function AttendanceSheetPage() {
             <div role="status" className="shrink-0 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">{prefetchError}</div>
           )}
 
-          {!dataError && responseMeta?.roleFilter === roleFilter && responseMeta?.attendanceDate === selectedDate && responseMeta?.performance?.incomplete && (
+          {verificationWarning && (
             <div role="status" className="flex shrink-0 items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
               <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Incomplete Kronos data: {responseMeta.performance.roleAttendanceFailures ?? responseMeta.performance.attendanceFailures ?? 0} attendance and {responseMeta.performance.roleScheduleFailures ?? responseMeta.performance.scheduleFailures ?? 0} schedule lookups unavailable; {responseMeta.performance.roleLeaveFailures ?? responseMeta.performance.leaveFailures ?? 0} leave verifications unavailable. Refresh to retry. Unverified records are not counted as absent.</span>
+              <span>{verificationWarning}</span>
             </div>
           )}
 
@@ -826,7 +838,7 @@ export default function AttendanceSheetPage() {
                 <thead className="sticky top-0 z-10 border-b border-[#0d3b66] bg-[#042c51] text-white shadow-2xs">
                   <tr>
                     {[
-                      "Employee ID",
+                      "SIBS ID",
                       "Name",
                       "Role",
                       "Schedule In",
@@ -853,8 +865,11 @@ export default function AttendanceSheetPage() {
                         <td className="px-4 py-3">
                           <div className="h-4 w-16 bg-slate-200 rounded-md" />
                         </td>
-                        <td className="px-4 py-3">
-                          <div className="h-4 w-36 bg-slate-200 rounded-md" />
+                        <td className="px-4 py-1.5">
+                          <div className="flex items-center gap-2.5">
+                            <div className="h-8 w-8 shrink-0 rounded-full bg-slate-200" />
+                            <div className="h-4 w-36 bg-slate-200 rounded-md" />
+                          </div>
                         </td>
                         <td className="px-4 py-3">
                           <div className="h-5 w-24 bg-slate-200 rounded-md" />
@@ -866,10 +881,16 @@ export default function AttendanceSheetPage() {
                           <div className="h-4 w-28 bg-slate-200 rounded-md" />
                         </td>
                         <td className="px-4 py-3">
-                          <div className="h-4 w-24 bg-slate-200 rounded-md" />
+                          <div className="space-y-1">
+                            <div className="h-4 w-36 bg-slate-200 rounded-md" />
+                            <div className="h-3 w-20 bg-slate-200 rounded-md" />
+                          </div>
                         </td>
                         <td className="px-4 py-3">
-                          <div className="h-4 w-24 bg-slate-200 rounded-md" />
+                          <div className="space-y-1">
+                            <div className="h-4 w-36 bg-slate-200 rounded-md" />
+                            <div className="h-3 w-20 bg-slate-200 rounded-md" />
+                          </div>
                         </td>
                         <td className="px-4 py-3">
                           <div className="h-4 w-16 bg-slate-200 rounded-md" />
@@ -887,10 +908,10 @@ export default function AttendanceSheetPage() {
                       const employeeId = getAttendanceEmployeeId(row, responseMeta);
                       const accountName = getAttendanceAccountName(row, responseMeta, selectedAccount);
                       const employeeName = getAttendanceEmployeeName(row, accountName);
+                      const profileImageUrl = getAttendanceProfileImageUrl(row?.profileImageUrl);
                       const login = getAttendanceLogin(row, responseMeta);
                       const logout = getAttendanceLogout(row, responseMeta);
-                      const formattedLogin = formatDateTime(login);
-                      const formattedLogout = formatDateTime(logout);
+                      const punctuality = getAttendancePunctuality(row, punctualityNow);
 
                       const scheduleIn = getAttendanceScheduleIn(row, responseMeta);
                       const scheduleOut = getAttendanceScheduleOut(row, responseMeta);
@@ -908,8 +929,11 @@ export default function AttendanceSheetPage() {
                           <td className="whitespace-nowrap px-4 py-3 font-bold text-slate-900">
                             {employeeId || "—"}
                           </td>
-                          <td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-800">
-                            {employeeName || "—"}
+                          <td className="whitespace-nowrap px-4 py-1.5 font-semibold text-slate-800">
+                            <div className="flex items-center gap-2.5">
+                              <AttendanceEmployeeAvatar key={`${employeeId}:${profileImageUrl || "initials"}`} name={employeeName} imageUrl={profileImageUrl} />
+                              <span>{employeeName || "—"}</span>
+                            </div>
                           </td>
                           <td className="whitespace-nowrap px-4 py-3">
                             {row?.employeeRole === "TEAM_LEADER" ? (
@@ -920,25 +944,17 @@ export default function AttendanceSheetPage() {
                           </td>
                           {/* Schedule In */}
                           <td className="whitespace-nowrap px-4 py-3 font-mono text-[12px] text-slate-700">
-                            {scheduleIn ? formatDateTime(scheduleIn) : <span className="text-slate-400 font-sans">—</span>}
+                            {scheduleIn ? formatAttendanceTime(scheduleIn) : <span className="text-slate-400 font-sans">—</span>}
                           </td>
                           {/* Schedule Out */}
                           <td className="whitespace-nowrap px-4 py-3 font-mono text-[12px] text-slate-700">
-                            {scheduleOut ? formatDateTime(scheduleOut) : <span className="text-slate-400 font-sans">—</span>}
+                            {scheduleOut ? formatAttendanceTime(scheduleOut) : <span className="text-slate-400 font-sans">—</span>}
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 font-mono text-[12px] text-slate-700">
-                            {formattedLogin === "—" ? (
-                              <span className="text-slate-400 font-sans">—</span>
-                            ) : (
-                              formattedLogin
-                            )}
+                            <PunchTime value={login} indicator={punctuality.login} />
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 font-mono text-[12px] text-slate-700">
-                            {formattedLogout === "—" ? (
-                              <span className="text-slate-400 font-sans">—</span>
-                            ) : (
-                              formattedLogout
-                            )}
+                            <PunchTime value={logout} indicator={punctuality.logout} />
                           </td>
                           {/* OT Hours */}
                           <td className="whitespace-nowrap px-4 py-3 font-mono text-[12px] text-slate-700">
@@ -959,7 +975,9 @@ export default function AttendanceSheetPage() {
                                     ? "bg-rose-100 text-rose-700 border border-rose-200"
                                     : attendanceStatus === "Planned Leave"
                                     ? "bg-indigo-100 text-indigo-700 border border-indigo-200"
-                                    : attendanceStatus === "Rest Day"
+                                    : attendanceStatus === "Pending Leave Approval"
+                                    ? "bg-blue-100 text-blue-700 border border-blue-200"
+                                    : attendanceStatus === "Rest Day" || attendanceStatus === "Leave Coverage Requires Review"
                                     ? "bg-slate-100 text-slate-600 border border-slate-200"
                                     : "bg-amber-100 text-amber-700 border border-amber-200"
                                 }`}
