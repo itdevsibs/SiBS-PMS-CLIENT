@@ -47,7 +47,7 @@ import WfmRejectedModal from "@/components/modules/wfm/imports/WfmRejectedModal"
 import WfmDuplicatesModal from "@/components/modules/wfm/imports/WfmDuplicatesModal";
 import useDashboardPage from "@/hooks/useDashboardPage";
 import { getAuthDisplayName } from "@/lib/auth";
-import { recordWfmHistoryLogQuietly } from "@/lib/axios/wfm-history-logs";
+import { recordLocalImportHistoryQuietly } from "@/lib/axios/import-history";
 import { removeWfmGraphReportsForUpload } from "@/lib/wfm-graph-reports";
 import { accountOptions, getRawDataCards } from "@/lib/wfm-raw-data-cards";
 import { formatWfmImportReportingDate, formatWfmImportCoverage } from "@/lib/wfm-import-reporting-dates";
@@ -84,10 +84,10 @@ function normalizeLevelValue(val) {
   const upper = String(val).trim().toUpperCase();
   if (upper === "ALL" || upper === "ALL LEVEL") return "ALL";
   if (upper.includes("DOCUMENTED CALL")) return "DOCUMENTED CALLS";
-  if (upper.includes("CALL REPORT")) return "CALL REPORT (EOD)";
-  if (upper.includes("CHAT REPORT")) return "CHAT REPORT (EOD)";
-  // Legacy Agent Level is now represented by Call Report (EOD).
-  if (upper.includes("AGENT LEVEL")) return "CALL REPORT (EOD)";
+  if (/CALL[ _-]+(?:DETAILS?|REPORT|EOD)|CALLS[ _-]+EOD/.test(upper)) return "CALL DETAILS";
+  if (/CHAT[ _-]+(?:DETAILS?|REPORT|EOD)|CHATS[ _-]+EOD/.test(upper)) return "CHAT DETAILS";
+  // Legacy Agent Level is now represented by Call Details.
+  if (upper.includes("AGENT LEVEL")) return "CALL DETAILS";
   if (upper.includes("SKILL STATISTICS") || upper.includes("SERVICE") || upper.includes("QUEUE")) return "SKILL STATISTICS";
   if (upper.includes("QUALITY") || upper === "QA") return "QUALITY AUDIT";
   if (upper.includes("OCCUPANCY")) return "AGENT OCCUPANCY";
@@ -308,22 +308,22 @@ export default function WfmImportedRepository() {
   }, [selectedAccount, summaryRefreshVersion]);
 
   // Helper to resolve level/group category for an upload.
-  // Legacy Agent Level batches are grouped under Call Report (EOD);
+  // Legacy Agent Level batches are grouped under Call Details;
   // Skill Statistics is active again; old queue-level batches share this category.
   const getUploadLevel = useCallback((upload) => {
     const category = getBatchCategory(upload);
-    if (["AGENT ACTIVITY & BREAKS", "AGENT LOGIN & LOGOUT"].includes(category)) return category;
+    if (["AGENT ACTIVITY & BREAKS", "AGENT LOGIN & LOGOUT", "CALL DETAILS", "CHAT DETAILS"].includes(category)) return category;
     const rawLevel =
       upload.groupLabel ||
       upload.level ||
       getBatchCategory(upload);
 
     const upper = String(rawLevel || "").trim().toUpperCase();
-    if (upper.includes("AGENT LEVEL")) return "CALL REPORT (EOD)";
+    if (upper.includes("AGENT LEVEL")) return "CALL DETAILS";
     if (upper.includes("SKILL STATISTICS") || upper.includes("QUEUE") || upper.includes("SERVICE")) return "SKILL STATISTICS";
     if (upper.includes("DOCUMENTED CALL")) return "DOCUMENTED CALLS";
-    if (upper.includes("CALL REPORT")) return "CALL REPORT (EOD)";
-    if (upper.includes("CHAT REPORT")) return "CHAT REPORT (EOD)";
+    if (/CALL[ _-]+(?:DETAILS?|REPORT|EOD)|CALLS[ _-]+EOD/.test(upper)) return "CALL DETAILS";
+    if (/CHAT[ _-]+(?:DETAILS?|REPORT|EOD)|CHATS[ _-]+EOD/.test(upper)) return "CHAT DETAILS";
     if (upper.includes("OCCUPANCY")) return "AGENT OCCUPANCY";
     if (upper.includes("AGENT LOGIN") || upper.includes("LOGIN/LOGOUT")) return "AGENT LOGIN & LOGOUT";
     if (upper.includes("AGENT ACTIVITY") || upper.includes("PRODUCTIVE BREAK")) return "AGENT ACTIVITY & BREAKS";
@@ -338,7 +338,7 @@ export default function WfmImportedRepository() {
     return getRawDataCards(selectedAccount === "All Accounts" ? "US VISA" : selectedAccount);
   }, [selectedAccount]);
 
-  // Preserve legacy import history. Agent Level batches roll into Call Report (EOD),
+  // Preserve legacy import history. Agent Level batches roll into Call Details,
   // while historical Skill Statistics / Service Level batches remain grouped with new imports.
   const allUploads = useMemo(() => {
     const list = Object.values(uploadsByCard)
@@ -353,10 +353,10 @@ export default function WfmImportedRepository() {
   // Count uploads per level
   const levelCounts = useMemo(() => {
     const counts = {
-      "CALL REPORT (EOD)": 0,
+      "CALL DETAILS": 0,
       "SKILL STATISTICS": 0,
       "DOCUMENTED CALLS": 0,
-      "CHAT REPORT (EOD)": 0,
+      "CHAT DETAILS": 0,
       "AGENT OCCUPANCY": 0,
       "AGENT ACTIVITY & BREAKS": 0,
       "AGENT LOGIN & LOGOUT": 0,
@@ -391,12 +391,12 @@ export default function WfmImportedRepository() {
         label: `DOCUMENTED CALLS (${levelCounts["DOCUMENTED CALLS"] || 0})`,
       },
       {
-        value: "CALL REPORT (EOD)",
-        label: `CALL REPORT (EOD) (${levelCounts["CALL REPORT (EOD)"] || 0})`,
+        value: "CALL DETAILS",
+        label: `CALL DETAILS (${levelCounts["CALL DETAILS"] || 0})`,
       },
       {
-        value: "CHAT REPORT (EOD)",
-        label: `CHAT REPORT (EOD) (${levelCounts["CHAT REPORT (EOD)"] || 0})`,
+        value: "CHAT DETAILS",
+        label: `CHAT DETAILS (${levelCounts["CHAT DETAILS"] || 0})`,
       },
       {
         value: "AGENT OCCUPANCY",
@@ -699,7 +699,7 @@ export default function WfmImportedRepository() {
       await fetchDatabaseUploads();
       setSummaryRefreshVersion((current) => current + 1);
 
-      void recordWfmHistoryLogQuietly({
+      if (!batchIdentifier && selectedUploadToRemove.account && selectedUploadToRemove.account !== "US VISA") void recordLocalImportHistoryQuietly({
         action: "removed",
         account: selectedUploadToRemove.account || "US VISA",
         rawDataTitle: selectedUploadToRemove.rawDataTitle || "Raw Data",
@@ -749,7 +749,7 @@ export default function WfmImportedRepository() {
           onLogoutClick={() => dashboard.setShowLogoutModal(true)}
         />
 
-        <div className="sibs-scrollbar flex-1 flex flex-col min-h-0 overflow-y-auto p-2 sm:p-2.5 lg:p-3 gap-2 sm:gap-2.5">
+        <div className="sibs-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto bg-white p-3 sm:p-4 gap-3">
           {/* Import Summary Bar (Total Uploads, Records Processed, Accepted, Rejected, Duplicates, Warnings) */}
           <WfmImportSummaryBar
             importSummary={importSummary}
@@ -1313,6 +1313,7 @@ export default function WfmImportedRepository() {
               }
             : null
         }
+        onMappingChanged={async()=>{await fetchDatabaseUploads();setSummaryRefreshVersion(v=>v+1);}}
         onOpenRawData={(batch) => setSelectedRawBatch(batch)}
         onClose={() => setSelectedUploadDetails(null)}
       />

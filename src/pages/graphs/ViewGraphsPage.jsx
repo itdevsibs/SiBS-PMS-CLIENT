@@ -123,7 +123,7 @@ function getErrorMessage(error) {
 
 function formatGrain(value) {
   const labels = {
-    CALL_DETAIL: "Call Report (EOD) detail source",
+    CALL_DETAIL: "Call Details detail source",
     SKILL_DAY: "Daily source",
     SKILL_15_MINUTE: "15-minute source",
     SKILL_30_MINUTE: "30-minute source",

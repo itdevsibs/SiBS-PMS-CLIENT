@@ -7,7 +7,7 @@ export default function WfmAccountWorkspacesGrid({
 }) {
   if (!accountOptions.length) {
     return (
-      <div className="mt-4 rounded-lg border border-dashed border-sibs-tertiary-9 bg-[#f8fbfd] px-5 py-8 text-center text-sm text-sibs-tertiary-5">
+      <div className="rounded-lg border border-dashed border-sibs-tertiary-9 bg-[#f8fbfd] px-5 py-8 text-center text-sm text-sibs-tertiary-5">
         No accounts found.
       </div>
     );
@@ -21,7 +21,7 @@ export default function WfmAccountWorkspacesGrid({
         </h2>
       </div>
 
-      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {accountOptions.map((account) => {
           const totalSourceSystems = sourceSystemCounts[account] || 0;
 

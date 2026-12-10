@@ -115,7 +115,7 @@ const PERMISSION_RULES = Object.freeze({
     access: [ACCESS.WFM],
   },
   [PERMISSIONS.WFM_HISTORY_LOGS]: {
-    access: [ACCESS.WFM],
+    access: [ACCESS.WFM, ACCESS.SUPER_ADMIN],
   },
   [PERMISSIONS.WFM_TASK_ORDER_LEDGER]: {
     access: [ACCESS.WFM, ACCESS.SUPER_ADMIN],
@@ -302,6 +302,34 @@ export const DASHBOARD_MODULES = Object.freeze([
     ],
   },
   {
+    key: "employee-kpi-management",
+    name: "Employee KPI Management",
+    iconKey: "clipboard-list",
+    submodules: [
+      {
+        key: "employee-summary",
+        name: "Employee Summary",
+        iconKey: "clipboard-list",
+        path: "/employee-kpi/summary",
+        permission: PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI,
+      },
+      {
+        key: "employee-kpi-report",
+        name: "Employee KPI",
+        iconKey: "bar-chart",
+        path: "/employee-kpi/report",
+        permission: PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI,
+      },
+      {
+        key: "employee-incentives",
+        name: "Incentive Management",
+        iconKey: "bar-chart",
+        path: "/employee-kpi/incentives",
+        permission: PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI,
+      },
+    ],
+  },
+  {
     key: "workforce-management",
     name: "Workforce Management",
     iconKey: "users-round",
@@ -360,34 +388,6 @@ export const DASHBOARD_MODULES = Object.freeze([
     ],
   },
   {
-    key: "employee-kpi-management",
-    name: "Employee KPI Management",
-    iconKey: "clipboard-list",
-    submodules: [
-      {
-        key: "employee-summary",
-        name: "Employee Summary",
-        iconKey: "clipboard-list",
-        path: "/employee-kpi/summary",
-        permission: PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI,
-      },
-      {
-        key: "employee-kpi-report",
-        name: "Employee KPI",
-        iconKey: "bar-chart",
-        path: "/employee-kpi/report",
-        permission: PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI,
-      },
-      {
-        key: "employee-incentives",
-        name: "Incentive Management",
-        iconKey: "bar-chart",
-        path: "/employee-kpi/incentives",
-        permission: PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI,
-      },
-    ],
-  },
-  {
     key: "data-imports",
     name: "Data & Imports",
     iconKey: "folder-archive",
@@ -408,10 +408,10 @@ export const DASHBOARD_MODULES = Object.freeze([
         permission: PERMISSIONS.WFM_IMPORT_REPOSITORY,
       },
       {
-        key: "wfm-history",
-        name: "History Logs",
+        key: "import-history",
+        name: "Import History",
         iconKey: "clipboard-list",
-        path: "/history",
+        path: "/import-history",
         permission: PERMISSIONS.WFM_HISTORY_LOGS,
       },
     ],
@@ -564,7 +564,7 @@ const ROUTE_PERMISSION_RULES = Object.freeze([
     paths: ["/import-repository"],
     permission: PERMISSIONS.WFM_IMPORT_REPOSITORY,
   },
-  { paths: ["/history"], permission: PERMISSIONS.WFM_HISTORY_LOGS },
+  { paths: ["/import-history"], permission: PERMISSIONS.WFM_HISTORY_LOGS },
   {
     paths: ["/task-order-ledger"],
     permission: PERMISSIONS.WFM_TASK_ORDER_LEDGER,
@@ -739,8 +739,9 @@ export function normalizeDashboardPath(path) {
     "/dashboard/wfm/task-order-ledger": "/task-order-ledger",
     "/dashboard/wfm/staffing-requirements": "/staffing-requirements",
     "/dashboard/wfm/skills-ledger": "/task-order-ledger",
-    "/dashboard/wfm/history": "/history",
-    "/dashboard/wfm/history-logs": "/history",
+    "/history": "/import-history",
+    "/dashboard/wfm/history": "/import-history",
+    "/dashboard/wfm/history-logs": "/import-history",
     "/dashboard/employee-master-data": "/employee-master-data",
     "/dashboard/masterdata": "/employee-master-data",
     "/dashboard/occupancy": "/occupancy",
@@ -821,7 +822,7 @@ export function getAllowedModules(user) {
 
       return {
         ...module,
-        path: module.path || allowedSubmodules[0].path,
+        path: module.key === "data-imports" && !hasPermissionForUser(user, PERMISSIONS.WFM_IMPORT_DATA) ? allowedSubmodules[0].path : (module.path || allowedSubmodules[0].path),
         submodules: allowedSubmodules,
       };
     }

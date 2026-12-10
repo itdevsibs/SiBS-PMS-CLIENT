@@ -28,3 +28,8 @@ export async function fetchLiveAttendanceSheet(params = {}) {
   const response = await api.get("/kronos/attendance/live", { params });
   return unwrap(response);
 }
+
+export function getAttendanceProfileImageUrl(value) {
+  if (typeof value !== "string" || !/^\/api\/kronos\/attendance-sheet\/profile-picture\/[A-Z0-9_-]{1,50}\?ticket=[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(value)) return null;
+  return `${String(api.defaults.baseURL || "").replace(/\/+$/, "")}${value}`;
+}

@@ -12,7 +12,7 @@ export default function WfmImportSummaryBar({
 }) {
   return (
     <div
-      className="mb-2 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6 shrink-0"
+      className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6 shrink-0"
       aria-label="Import summary metrics"
     >
       {IMPORT_SUMMARY_CARDS.map((card) => {
