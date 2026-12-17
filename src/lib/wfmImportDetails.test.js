@@ -42,3 +42,14 @@ test('legacy Agent Level stays distinct and actual aggregated EOD titles unchang
  assert.equal(getRepositoryReportTypeForUpload({importProfileCode:'FUSECOM_AGENT_LEVEL'}),'Agent Level (Legacy)');
  for(const [file,title] of [['CallsEodPage.jsx','Calls EOD'],['ChatsEodPage.jsx','Chats EOD']])assert.ok(readFileSync(new URL(`../pages/eodReport/${file}`,import.meta.url),'utf8').includes(`title="${title}"`));
 });
+
+test('empty US Visa uploads use their own notification and skip successful upload updates',()=>{
+ const page=readFileSync(new URL('../pages/workForceManagement/WfmImportDataPage.jsx',import.meta.url),'utf8');
+ const branch=page.slice(page.indexOf('if (isUsVisa && error?.response?.data?.code === "EMPTY_IMPORT_FILE")'),page.indexOf('console.error("Import failed:", error)'));
+ assert.match(branch,/title: "Empty File"/);assert.match(branch,/kind: "empty-import"/);assert.match(branch,/fileName: file\.name/);assert.match(branch,/return;/);
+ const modals=readFileSync(new URL('../components/modules/wfm/imports/WfmImportModals.jsx',import.meta.url),'utf8');
+ assert.match(modals,/info=\{errorModalInfo\?\.kind === "empty-import" \? errorModalInfo : null\}/);
+ assert.match(modals,/isOpen=\{Boolean\(errorModalInfo\) && errorModalInfo\.kind !== "empty-import"\}/);
+ const feedback=readFileSync(new URL('../components/modules/wfm/imports/WfmStatusFeedbackModals.jsx',import.meta.url),'utf8');
+ assert.match(feedback,/0 data records found/);assert.match(feedback,/onClick=\{onClose\}/);
+});

@@ -7,12 +7,12 @@ import {getAllowedModules,canAccessDashboardPath,hasPermissionForUser,PERMISSION
 const path='/employee-kpi/summary';
 const perm=PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI;
 const fixture=()=>({success:true,period:{month:'2026-10'},officialPublicationAllowed:false,status:'PROVISIONAL_DYNAMIC_REPORT',data:{employees:[{sibsId:'1',metrics:{handledCalls:0,efficiencyRatio:null,expectedEmails:-607.04},issues:[]}],taskOrders:['TO10'],pagination:{page:1,pageSize:25,total:1,totalPages:1}}});
-test('only explicit admin WFM and Super Admin sessions see route and expandable child',()=>{
+test('verified role sessions see KPI; incentives stay privileged',()=>{
  for(const level of [0,1,2,3,4,5,6,7,8,9,10,11])for(const tokenType of ['admin','employee',undefined]){
-   const u={adminAccess:level,tokenType};const allowed=tokenType==='admin'&&[7,9].includes(level);
+   const u={adminAccess:level,tokenType};const allowed=tokenType==='admin'&&[5,7,8,9].includes(level);
    assert.equal(hasPermissionForUser(u,perm),allowed);assert.equal(canAccessDashboardPath(u,path),allowed);
    const g=getAllowedModules(u).find(x=>x.key==='employee-kpi-management');assert.equal(!!g,allowed);
-   if(g)assert.deepEqual(g.submodules.map(x=>x.path),[path,'/employee-kpi/report','/employee-kpi/incentives']);assert.equal(canAccessDashboardPath(u,'/employee-kpi'),false);
+   if(g)assert.deepEqual(g.submodules.map(x=>x.path),([5,8].includes(level)?['/employee-kpi/report']:['/employee-kpi/report','/employee-kpi/incentives']));assert.equal(canAccessDashboardPath(u,'/employee-kpi'),false);
  }
 });
 test('reject guessed role, assigned-account fallback, invalid claims and FrontSteps interface',()=>{
@@ -55,8 +55,8 @@ test('shared Axios opt-out is explicit; ordinary GET cache bust and headers pres
  const source=readFileSync(new URL('../../lib/axios/api-template.js',import.meta.url),'utf8');assert.match(source,/if \(!config\.skipCacheBust\)\s*\{\s*config\.params = \{\s*\.\.\.\(config\.params \|\| \{\}\),\s*_t: Date\.now\(\),\s*\};\s*\}/);assert.match(source,/config\.headers\["Cache-Control"\] = "no-cache"/);assert.match(source,/withCredentials: true/);
 });
 test('route and page use permission and cancel obsolete requests; no local employee storage (static)',()=>{
- const router=readFileSync(new URL('../../router.jsx',import.meta.url),'utf8');assert.match(router,/path="\/employee-kpi\/summary"[\s\S]*?<Protected permission=\{PERMISSIONS\.VIEW_US_VISA_EMPLOYEE_KPI\}>\s*<EmployeeSummaryPage/);
- const page=readFileSync(new URL('./EmployeeSummaryPage.jsx',import.meta.url),'utf8');assert.match(page,/controller\.abort\(\)/);assert.match(page,/if\(!active\)return/);assert.match(page,/result\?\.key===requestKey/);assert.match(page,/onConfirm=\{recalculate\}/);assert.doesNotMatch(page,/localStorage|sessionStorage/);
+ const router=readFileSync(new URL('../../router.jsx',import.meta.url),'utf8');assert.match(router,/path="\/employee-kpi\/summary"[\s\S]*?<Protected permission=\{PERMISSIONS\.VIEW_US_VISA_EMPLOYEE_KPI\}>\s*<Navigate to="\/employee-kpi\/report" replace/);
+ const page=readFileSync(new URL('./EmployeeKpiPage.jsx',import.meta.url),'utf8');assert.match(page,/controller\.abort\(\)/);assert.match(page,/if\(!active\)return/);assert.match(page,/result\?\.key===requestKey/);assert.match(page,/onConfirm=\{recalculate\}/);assert.doesNotMatch(page,/localStorage|sessionStorage/);
 });
 test('sanitize error messages and no automatic retry advice for authentication',()=>{
  for(const status of [400,401,403,409,503,500])assert.ok(!reportError({response:{status,data:{message:'private secret'}}}).includes('private secret'));

@@ -33,6 +33,7 @@ import EditEmployeeLedgerModal from "@/components/modules/employee-ledger/EditEm
 import TablePagination from "@/components/common/tables/TablePagination";
 import { getUserAdminAccess } from "@/config/accessControl";
 import useDashboardPage from "@/hooks/useDashboardPage";
+import { ORGANIZATIONAL_ROLE_OPTIONS, getLedgerRoleOptions, getLedgerRoleFilter } from "./employeeLedgerRoleFilter";
 import {
   fetchMasterDataLedger,
   fetchMasterDataTaskOrders,
@@ -117,16 +118,6 @@ function getEmploymentStatus(employee) {
   return "Needs Verification";
 }
 
-const ORGANIZATIONAL_ROLE_OPTIONS = [
-  ["", "All Roles"],
-  ["AGENT", "Agent"],
-  ["TEAM_LEADER", "Team Leader"],
-  ["MANAGER", "Manager"],
-  ["SENIOR_MANAGER", "SOM / Senior Manager"],
-  ["NEEDS_REVIEW", "Needs Review"],
-  ["UNCLASSIFIED", "Unclassified"],
-];
-
 const EMPLOYMENT_STATUS_OPTIONS = [
   ["", "All Status"],
   ["Active", "Active"],
@@ -184,6 +175,10 @@ function roleLabel(role) {
 /* ─── Main Page ──────────────────────────────────────────────────── */
 export default function EmployeeMasterDataPage() {
   const dashboard = useDashboardPage();
+  const access = getUserAdminAccess(dashboard.authUser);
+  const management = [5,8].includes(access);
+  const teamLeaderView = access === 8;
+  const roleOptions = getLedgerRoleOptions(access);
 
   const [searchTerm, setSearchTerm]           = useState("");
   const [selectedRole, setSelectedRole]       = useState("");
@@ -201,7 +196,7 @@ export default function EmployeeMasterDataPage() {
 
   /* Task Order filter states */
   const [selectedTaskOrder, setSelectedTaskOrder]             = useState("");
-  const [taskOrderList, setTaskOrderList]                     = useState(DEFAULT_TASK_ORDERS);
+  const [taskOrderList, setTaskOrderList]                     = useState(management?[]:DEFAULT_TASK_ORDERS);
   const [isTaskOrderDropdownOpen, setIsTaskOrderDropdownOpen] = useState(false);
   const [taskOrderSearchTerm, setTaskOrderSearchTerm]         = useState("");
   const taskOrderDropdownRef                                  = useRef(null);
@@ -210,14 +205,28 @@ export default function EmployeeMasterDataPage() {
   const [isStatusDropdownOpen, setIsStatusDropdownOpen]       = useState(false);
   const statusDropdownRef                                     = useRef(null);
 
+  const ledgerRequest = useRef(0);
+  // Discard a previous role's records and selections on an interface/role change.
+  useEffect(() => {
+    ++ledgerRequest.current;
+    setSelectedRole("");
+    setIsRoleDropdownOpen(false);
+    setCurrentPage(1);
+    setLedgerList([]);
+    setLedgerSummary(null);
+    setTotalCount(0);
+    setTotalPages(1);
+    setIsLoading(true);
+  }, [access]);
   /* Fetch task orders for the US Visa-only ledger */
   useEffect(() => {
     let alive = true;
+    if(management)setTaskOrderList([]);
     fetchMasterDataTaskOrders()
       .then((res) => {
         if (alive && res?.success && Array.isArray(res.taskOrders)) {
           setTaskOrderList((prev) => {
-            const filteredPrev = prev.filter((to) => !isOmOrInvalidTaskOrder(to));
+            const filteredPrev = management?[]:prev.filter((to) => !isOmOrInvalidTaskOrder(to));
             const set = new Set(filteredPrev);
             res.taskOrders.forEach((to) => {
               if (to && !isOmOrInvalidTaskOrder(to)) set.add(to);
@@ -226,10 +235,10 @@ export default function EmployeeMasterDataPage() {
           });
         }
       })
-      .catch(console.error);
+      .catch(err=>{if(alive&&management)setTaskOrderList([]);console.error(err);});
 
     return () => { alive = false; };
-  }, []);
+  }, [management]);
 
   // Ensure Operations Manager / OM is never active in selectedTaskOrder
   useEffect(() => {
@@ -251,6 +260,7 @@ export default function EmployeeMasterDataPage() {
       activeStatus = "",
     ) => {
       const query = searchQuery.trim();
+      const request=++ledgerRequest.current;
       try {
         setIsLoading(true);
         setErrorMsg("");
@@ -258,7 +268,7 @@ export default function EmployeeMasterDataPage() {
           search: query,
           account: "US Visa",
           taskOrder: to || "",
-          organizationalRole: activeRole,
+          organizationalRole: getLedgerRoleFilter(access, activeRole),
           employmentStatus: activeStatus,
           page,
           limit: size,
@@ -266,23 +276,25 @@ export default function EmployeeMasterDataPage() {
           sortBy: activeSortBy || "",
           sortOrder: activeSortOrder || "desc",
         });
+        if(request!==ledgerRequest.current)return;
         if (result?.success) {
           setLedgerList(result.data || []);
           setTotalCount(result.total || 0);
           setTotalPages(result.totalPages || 1);
-          if (result.summary) {
-            setLedgerSummary(result.summary);
-          }
+          setLedgerSummary(result.summary??null);
         } else {
+          setLedgerList([]);setTotalCount(0);setLedgerSummary(null);
           setErrorMsg(result?.message || "Failed to load master ledger records.");
         }
       } catch {
+        if(request!==ledgerRequest.current)return;
+        setLedgerList([]);setTotalCount(0);setLedgerSummary(null);
         setErrorMsg("Unable to connect to Master Data service.");
       } finally {
-        setIsLoading(false);
+        if(request===ledgerRequest.current)setIsLoading(false);
       }
     },
-    [],
+    [access],
   );
 
   const handleToggleToolSort = (toolKey) => {
@@ -417,7 +429,7 @@ export default function EmployeeMasterDataPage() {
           search: searchTerm.trim(),
           account: "US Visa",
           taskOrder: selectedTaskOrder || "",
-          organizationalRole: selectedRole,
+          organizationalRole: getLedgerRoleFilter(access, selectedRole),
           employmentStatus: selectedStatus,
           page: 1,
           limit: Math.max(totalCount, 1000),
@@ -1018,8 +1030,8 @@ export default function EmployeeMasterDataPage() {
 
             </div>
 
-            {/* Organizational Role dropdown */}
-            <div className="relative w-full sm:w-40 shrink-0" ref={roleDropdownRef}>
+            {/* Organizational Role dropdown — TL has a fixed Agent scope. */}
+            {!teamLeaderView && <div className="relative w-full sm:w-40 shrink-0" ref={roleDropdownRef}>
               <button
                 type="button"
                 aria-label="Filter by organizational role"
@@ -1035,7 +1047,7 @@ export default function EmployeeMasterDataPage() {
                 }`}
               >
                 <span className="truncate">
-                  {ORGANIZATIONAL_ROLE_OPTIONS.find(([value]) => value === selectedRole)?.[1] || "All Roles"}
+                  {roleOptions.find(([value]) => value === getLedgerRoleFilter(access, selectedRole))?.[1] || "All Roles"}
                 </span>
                 <ChevronDown
                   className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform ${
@@ -1046,7 +1058,7 @@ export default function EmployeeMasterDataPage() {
 
               {isRoleDropdownOpen && (
                 <div className="absolute left-0 top-full z-50 mt-1 w-full sm:w-48 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lg shadow-slate-900/10">
-                  {ORGANIZATIONAL_ROLE_OPTIONS.map(([value, label]) => {
+                  {roleOptions.map(([value, label]) => {
                     const isSelected = selectedRole === value;
                     return (
                       <button
@@ -1070,7 +1082,7 @@ export default function EmployeeMasterDataPage() {
                   })}
                 </div>
               )}
-            </div>
+            </div>}
 
             {/* Employment Status dropdown */}
             <div className="relative w-full sm:w-36 shrink-0" ref={statusDropdownRef}>
@@ -1169,7 +1181,7 @@ export default function EmployeeMasterDataPage() {
             </div>
 
             {/* Template Actions (Right) */}
-            <div className="shrink-0 w-full sm:w-auto flex items-center gap-2 justify-end sm:justify-start lg:justify-end">
+            {!management&&<div className="shrink-0 w-full sm:w-auto flex items-center gap-2 justify-end sm:justify-start lg:justify-end">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -1213,7 +1225,7 @@ export default function EmployeeMasterDataPage() {
                 )}
                 <span>{isDownloadingTemplate ? "Downloading…" : "Download template"}</span>
               </button>
-            </div>
+            </div>}
           </div>
 
           {/* ── Success Toast (Upper Right Floating) ───────────────── */}
@@ -1468,7 +1480,7 @@ export default function EmployeeMasterDataPage() {
                                   View all details
                                 </span>
                               </div>
-                              {emp.sibsId && (
+                              {!management && emp.sibsId && (
                                 <div className="relative group">
                                   <button
                                     type="button"

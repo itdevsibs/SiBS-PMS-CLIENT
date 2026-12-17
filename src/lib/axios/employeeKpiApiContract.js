@@ -4,6 +4,11 @@ const options = signal => ({ signal, timeout: 180000, skipCacheBust: true });
 const reportParams = period => period.date !== undefined ? {date:period.date} : {year:period.year,month:period.month};
 export function createEmployeeKpiApi(transport) {
   return {
+    async fetchManagementOperationalReport(kind, params, signal) {
+      if (!["calls","emails","chats","occupancy"].includes(kind)) throw new Error("Invalid report kind");
+      const response = await transport.get(`${base}/management-operational/${kind}`, { ...options(signal), params });
+      return response.data;
+    },
     async fetchEmployeeSummary(params, signal) {
       const response = await transport.get(`${base}/employee-summary`, { ...options(signal), params });
       return response.data;

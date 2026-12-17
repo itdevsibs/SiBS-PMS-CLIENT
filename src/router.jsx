@@ -3,7 +3,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import ProtectedRoute from "./components/common/auth/ProtectedRoute";
 import AiReportWrapper from "./components/modules/ai-report/AiReportWrapper";
-import { PERMISSIONS } from "./config/accessControl";
+import { PERMISSIONS, getUserAdminAccess } from "./config/accessControl";
 import { useAuthAccess } from "./context/AuthAccessContext";
 import AIAttendancePage from "./modules/ai-report/pages/operations/AIAttendancePage";
 import AICallsReportPage from "./modules/ai-report/pages/operations/AICallsReportPage";
@@ -20,7 +20,6 @@ import SeniorOperationsManagerPage from "@/pages/dashboard/SeniorOperationsManag
 import EmployeeMasterDataPage from "./pages/employeeMasterData/EmployeeMasterDataPage";
 import ViewGraphsPage from "./pages/graphs/ViewGraphsPage";
 import InterfaceAccessHistory from "./pages/historyLogs/InterfaceAccessHistory";
-import EmployeeSummaryPage from "./pages/employeeKpi/EmployeeSummaryPage";
 import EmployeeKpiPage from "./pages/employeeKpi/EmployeeKpiPage";
 import EmployeeIncentivesPage from "./pages/employeeKpi/EmployeeIncentivesPage";
 import AttendanceSheetPage from "./pages/attendanceSheet/AttendanceSheetPage";
@@ -50,6 +49,11 @@ function Protected({ permission, children }) {
       {children}
     </ProtectedRoute>
   );
+}
+
+function OperationalReport({ kind, children }) {
+  const { authUser } = useAuthAccess();
+  return [5,8].includes(getUserAdminAccess(authUser)) ? <EmployeeKpiPage operationalKind={kind}/> : children;
 }
 
 function HomeRedirect() {
@@ -149,8 +153,8 @@ const Router = () => {
       <Route
         path="/occupancy"
         element={(
-          <Protected permission={PERMISSIONS.VIEW_OCCUPANCY}>
-            <OccupancyPage />
+          <Protected permission={PERMISSIONS.VIEW_US_VISA_OPERATIONAL_REPORT}>
+            <OperationalReport kind="occupancy"><OccupancyPage /></OperationalReport>
           </Protected>
         )}
       />
@@ -166,7 +170,7 @@ const Router = () => {
         path="/employee-kpi/summary"
         element={(
           <Protected permission={PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI}>
-            <EmployeeSummaryPage />
+            <Navigate to="/employee-kpi/report" replace />
           </Protected>
         )}
       />      <Route
@@ -180,7 +184,7 @@ const Router = () => {
       <Route
         path="/employee-kpi/incentives"
         element={(
-          <Protected permission={PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI}>
+          <Protected permission={PERMISSIONS.VIEW_US_VISA_EMPLOYEE_INCENTIVES}>
             <EmployeeIncentivesPage />
           </Protected>
         )}
@@ -188,7 +192,7 @@ const Router = () => {
       <Route
         path="/eod-report/calls"
         element={(
-          <Protected permission={PERMISSIONS.VIEW_CALLS_REPORT}>
+          <Protected permission={PERMISSIONS.VIEW_US_VISA_OPERATIONAL_REPORT}>
             <CallsEodPage />
           </Protected>
         )}
@@ -196,7 +200,7 @@ const Router = () => {
       <Route
         path="/eod-report/chats"
         element={(
-          <Protected permission={PERMISSIONS.VIEW_CHAT_REPORT}>
+          <Protected permission={PERMISSIONS.VIEW_US_VISA_OPERATIONAL_REPORT}>
             <ChatsEodPage />
           </Protected>
         )}
@@ -204,7 +208,7 @@ const Router = () => {
       <Route
         path="/eod-report/emails"
         element={(
-          <Protected permission={PERMISSIONS.VIEW_WOW_REPORT}>
+          <Protected permission={PERMISSIONS.VIEW_US_VISA_OPERATIONAL_REPORT}>
             <EmailsEodPage />
           </Protected>
         )}

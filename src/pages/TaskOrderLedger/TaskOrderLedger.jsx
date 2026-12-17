@@ -72,6 +72,7 @@ function StatCard({ label, value, Icon }) {
 export default function TaskOrderLedger() {
   const dashboard = useDashboardPage();
   const userName = dashboard.userName || getAuthDisplayName(dashboard.authUser);
+  const management = [5,8].includes(Number(getUserAdminAccess(dashboard.authUser)));
   const canEdit = [7, 9].includes(Number(getUserAdminAccess(dashboard.authUser)));
   const [activeTab, setActiveTab] = useState('countries');
   const [data, setData] = useState({ countries: [], skills: [], profiles: [] });
@@ -96,7 +97,7 @@ export default function TaskOrderLedger() {
       const response = await fetchTaskOrderManagement();
       if (!response?.success) throw new Error(response?.message || 'Unable to load Task Orders.');
       setData(response.data || { countries: [], skills: [], profiles: [] });
-    } catch (err) { setError(err?.response?.data?.message || err?.message || 'Failed to load Task Order management.'); }
+    } catch (err) { setData({countries:[],skills:[],profiles:[]});setError(err?.response?.data?.message || err?.message || 'Failed to load Task Order management.'); }
     finally { setLoading(false); }
   }, []);
   const loadHistory = useCallback(async (target = 1) => {
@@ -109,7 +110,7 @@ export default function TaskOrderLedger() {
     finally { setHistoryLoading(false); }
   }, []);
   useEffect(() => { void loadManagement(); }, [loadManagement]);
-  useEffect(() => { if (activeTab === 'history') void loadHistory(historyPage); }, [activeTab, historyPage, loadHistory]);
+  useEffect(() => { if (!management && activeTab === 'history') void loadHistory(historyPage); }, [management, activeTab, historyPage, loadHistory]);
   useEffect(() => { setPage(1); }, [activeTab, search, selectedProfile, selectedCountry]);
   const profiles = data.profiles || [];
   const countries = data.countries || [];
@@ -184,7 +185,7 @@ export default function TaskOrderLedger() {
           <StatCard label="Skill Mappings" value={skills.length} Icon={ClipboardList}/>
         </div>
         <div className="shrink-0 flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
-          {TABS.map(({ key, title, Icon }) => <button type="button" key={key}
+          {TABS.filter(t=>!management||t.key!=='history').map(({ key, title, Icon }) => <button type="button" key={key}
             onClick={() => { setActiveTab(key); setError(''); }} className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-[11px] font-bold transition sm:text-xs ${activeTab === key ? 'bg-[#052e53] text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
             <Icon size={14}/>{title}</button>)}
         </div>

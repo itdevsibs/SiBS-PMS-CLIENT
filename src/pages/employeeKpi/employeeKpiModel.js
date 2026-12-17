@@ -17,11 +17,11 @@ const obj = v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const classifications = ['Very Satisfactory','Satisfactory','Unsatisfactory'];
 const componentStates = ['PROVISIONAL_CANDIDATE','REFERENCE_ONLY','UNAVAILABLE'];
 const actualKeys = ['qaScoreRatio','documentedAhtSeconds','efficiencyRatio','attendanceRatio','tardinessSeconds','scheduledSeconds','handledCalls','qaAuditCount'];
-export function validateKpiResponse(response,month,date){
+export function validateKpiResponse(response,month,date,management=false){
   assertReportPeriod(response,month,date);
   const data=response?.data,p=data?.pagination;
   const fail=()=>{throw new Error('Invalid Employee KPI response.');};
-  if(response?.success!==true||response.period?.month!==month||response.officialPublicationAllowed!==false||!Array.isArray(data?.employees)||!Array.isArray(data?.taskOrders)||!p||!Number.isInteger(p.total)||p.total<0||!Number.isInteger(p.totalPages)||p.totalPages!==Math.ceil(p.total/p.pageSize)||!Number.isInteger(p.page)||p.page<1||!Number.isInteger(p.pageSize)||p.pageSize<1||p.pageSize>100||data.employees.length!==Math.min(p.pageSize,Math.max(0,p.total-(p.page-1)*p.pageSize))||data.rankingBasis!==(date?'DAILY_REFERENCE_MONITORING_NO_RANK':'FULL_CALCULATED_POPULATION_NOT_FILTERED'))fail();
+  if(response?.success!==true||response.period?.month!==month||response.officialPublicationAllowed!==false||!Array.isArray(data?.employees)||!Array.isArray(data?.taskOrders)||!p||!Number.isInteger(p.total)||p.total<0||!Number.isInteger(p.totalPages)||p.totalPages!==Math.ceil(p.total/p.pageSize)||!Number.isInteger(p.page)||p.page<1||!Number.isInteger(p.pageSize)||p.pageSize<1||p.pageSize>100||data.employees.length!==Math.min(p.pageSize,Math.max(0,p.total-(p.page-1)*p.pageSize))||data.rankingBasis!==(date?'DAILY_REFERENCE_MONITORING_NO_RANK':management?'AUTHORIZED_POPULATION_NO_RANK':'FULL_CALCULATED_POPULATION_NOT_FILTERED'))fail();
   const ids=new Set(),ranks=new Set();
   if(data.employees.length){
     const config=data.configuration;
@@ -32,10 +32,11 @@ export function validateKpiResponse(response,month,date){
     ids.add(row.sibsId);
     for(const {key} of KPI_COMPONENTS){const c=row.components[key];if(!obj(c)||!points(c.points)||!finite(c.maxPoints)||c.maxPoints!==data.configuration.weights[key]||!componentStates.includes(c.status)||(c.reason!=null&&typeof c.reason!=='string')||(c.points===null)!==(c.status==='UNAVAILABLE')||(c.points!==null&&c.points>c.maxPoints+1e-9))fail();}
     const complete=KPI_COMPONENTS.every(c=>row.components[c.key].points!==null);
+    if(!date&&['availableComponents','availableWeight','subtotalPoints'].some(k=>Object.hasOwn(row,k))){const available=KPI_COMPONENTS.map(c=>row.components[c.key]).filter(c=>finite(c.points));const weight=available.reduce((n,c)=>n+c.maxPoints,0),subtotal=available.reduce((n,c)=>n+c.points,0);if(row.availableComponents!==available.length||!finite(row.availableWeight)||Math.abs(row.availableWeight-weight)>1e-7||(available.length?(!finite(row.subtotalPoints)||Math.abs(row.subtotalPoints-subtotal)>1e-7):row.subtotalPoints!==null))fail();}
     if(date){assertDailyScore(row);if(row.status==='PROVISIONAL_CANDIDATE')fail();}
     if(['NOT_APPLICABLE','IN_PROGRESS'].includes(row.status)){if(!date||complete||row.totalPoints!==null||row.referenceClassification!==null||row.classification!=='Unverified'||row.provisionalRank!==null)fail();continue;}
     if(row.status==='PROVISIONAL_CANDIDATE'){
-      if(!complete||row.totalPoints===null||!classifications.includes(row.classification)||row.referenceClassification!==row.classification||!Number.isSafeInteger(row.provisionalRank)||row.provisionalRank<1||ranks.has(row.provisionalRank)||KPI_COMPONENTS.some(c=>row.components[c.key].status!=='PROVISIONAL_CANDIDATE'))fail();
+      if(!complete||row.totalPoints===null||!classifications.includes(row.classification)||row.referenceClassification!==row.classification||(management?row.provisionalRank!==null:!Number.isSafeInteger(row.provisionalRank)||row.provisionalRank<1||ranks.has(row.provisionalRank))||KPI_COMPONENTS.some(c=>row.components[c.key].status!=='PROVISIONAL_CANDIDATE'))fail();
       ranks.add(row.provisionalRank);
     }else if(row.provisionalRank!==null||row.classification!=='Unverified'||(row.status==='INCOMPLETE'?(complete||row.totalPoints!==null||row.referenceClassification!==null):(!complete||row.totalPoints===null||!classifications.includes(row.referenceClassification))))fail();
   }

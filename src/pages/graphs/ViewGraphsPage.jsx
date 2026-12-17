@@ -38,6 +38,8 @@ import {
   downloadKpiGraphsAsPdf,
   downloadSelectedKpiReportsAsPdf,
 } from "@/components/modules/kpi/callKpiDashboardUtils";
+import WeekPicker from "@/components/common/filters/WeekPicker";
+import { getWowWeek, manilaToday, validateWowDates } from "@/components/common/filters/wowReportingWeeks.js";
 import DatePicker from "@/components/common/filters/DatePicker";
 import MultiSelectDropdown from "@/components/common/filters/MultiSelectDropdown";
 import SingleSelectDropdown from "@/components/common/filters/SingleSelectDropdown";
@@ -318,7 +320,7 @@ export default function ViewGraphsPage() {
     PERMISSIONS.VIEW_WOW_REPORT,
   );
 
-  const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  const [filters, setFilters] = useState(() => ({...DEFAULT_FILTERS, referenceDate: getWowWeek(manilaToday()).value}));
   const [selectedVersion, setSelectedVersion] = useState("current");
   const [kpiResponse, setKpiResponse] = useState(null);
   const [emailKpiResponse, setEmailKpiResponse] = useState(null);
@@ -351,7 +353,6 @@ export default function ViewGraphsPage() {
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [showDownloadPdfModal, setShowDownloadPdfModal] = useState(false);
   const [exportingSections, setExportingSections] = useState([]);
-  const skipNextFetchRef = useRef(false);
   const utilizationRequestRef = useRef(0);
   const absenteeismRequestRef = useRef(0);
   const weeklyAbortRef = useRef(null);
@@ -441,7 +442,9 @@ export default function ViewGraphsPage() {
   }, [canViewGraphs,showOccupancy,evidenceScopeKey,filters,selectedVersion,isOccupancyLoading,isUtilizationLoading,isAbsenteeismLoading,weeklyProgress?.active,weeklyProgress?.utilizationDone,weeklyProgress?.absenteeismDone,occupancyKpiResponse,utilizationKpiResponse,absenteeismKpiResponse,headcountKpiResponse,isHeadcountLoading,weeklyProgress?.headcountDone,weekStates]);
 
   const handleExecutePdfDownload = async (selectedReportIds = []) => {
-    if (isDownloadingPdf || !selectedReportIds.length) return;
+    if (isDownloadingPdf || !selectedReportIds.length || validateWowDates(filters.period, filters.referenceDate, filters.from, filters.to)) return;
+    const exportEpoch = weeklyAbortRef.current;
+    const exportIsCurrent = () => exportEpoch && !exportEpoch.signal.aborted && weeklyAbortRef.current === exportEpoch;
     try {
       setIsDownloadingPdf(true);
       setExportingSections(selectedReportIds);
@@ -457,32 +460,32 @@ export default function ViewGraphsPage() {
       const fetches = [];
       if ((isAllReports || selectedReportIds.includes("calls")) && !kpiResponse) {
         fetches.push(
-          getCallKpis({...buildRequestParams(filters),taskOrderVersionId:selectedVersion}).then((res) => setKpiResponse(res)),
+          getCallKpis({...buildRequestParams(filters),taskOrderVersionId:selectedVersion}).then((res) => { if (exportIsCurrent()) setKpiResponse(res); }),
         );
       }
       if ((isAllReports || selectedReportIds.includes("emails")) && !emailKpiResponse) {
         fetches.push(
-          getEmailKpis({...buildEmailRequestParams(filters),taskOrderVersionId:selectedVersion}).then((res) => setEmailKpiResponse(res)),
+          getEmailKpis({...buildEmailRequestParams(filters),taskOrderVersionId:selectedVersion}).then((res) => { if (exportIsCurrent()) setEmailKpiResponse(res); }),
         );
       }
       if ((isAllReports || selectedReportIds.includes("qa")) && !qualityAuditKpiResponse) {
         fetches.push(
-          getQualityAuditKpis(buildQualityAuditRequestParams(filters)).then((res) => setQualityAuditKpiResponse(res)),
+          getQualityAuditKpis(buildQualityAuditRequestParams(filters)).then((res) => { if (exportIsCurrent()) setQualityAuditKpiResponse(res); }),
         );
       }
       if ((isAllReports || selectedReportIds.includes("occupancy")) && !occupancyKpiResponse) {
         fetches.push(
-          getOccupancyKpis(buildEmailRequestParams(filters)).then((res) => setOccupancyKpiResponse(res)),
+          getOccupancyKpis(buildEmailRequestParams(filters)).then((res) => { if (exportIsCurrent()) setOccupancyKpiResponse(res); }),
         );
       }
       if ((isAllReports || selectedReportIds.includes("occupancy")) && !utilizationKpiResponse) {
         fetches.push(
-          getUtilizationKpis(buildEmailRequestParams(filters)).then((res) => setUtilizationKpiResponse(res)),
+          getUtilizationKpis(buildEmailRequestParams(filters)).then((res) => { if (exportIsCurrent()) setUtilizationKpiResponse(res); }),
         );
       }
       if ((isAllReports || selectedReportIds.includes("occupancy")) && !absenteeismKpiResponse) {
         fetches.push(
-          getAbsenteeismKpis(buildAbsenteeismRequestParams(filters, selectedVersion)).then((res) => setAbsenteeismKpiResponse(res)),
+          getAbsenteeismKpis(buildAbsenteeismRequestParams(filters, selectedVersion)).then((res) => { if (exportIsCurrent()) setAbsenteeismKpiResponse(res); }),
         );
       }
 
@@ -490,8 +493,12 @@ export default function ViewGraphsPage() {
         await Promise.allSettled(fetches);
       }
 
+      if (!exportIsCurrent()) return;
+
       // Allow DOM to settle and render charts
       await new Promise((resolve) => setTimeout(resolve, 450));
+
+      if (!exportIsCurrent()) return;
 
       const MONTH_NAMES = [
         "January", "February", "March", "April", "May", "June",
@@ -517,8 +524,9 @@ export default function ViewGraphsPage() {
       if (isCustomPeriod && filters.from && filters.to) {
         datePart = `${formatFileDate(filters.from)}_to_${formatFileDate(filters.to)}`;
       } else {
-        const refDate = filters.referenceDate || new Date().toISOString().slice(0, 10);
-        datePart = formatFileDate(refDate);
+        const refDate = filters.referenceDate || getWowWeek(manilaToday()).value;
+        const referenceWeek = getWowWeek(refDate);
+        datePart = `${referenceWeek.year} - Week ${referenceWeek.week}`;
       }
 
       const rawTaskOrder = getTaskOrderLabel(filters.sourceSystem, filters.taskOrder);
@@ -593,25 +601,6 @@ export default function ViewGraphsPage() {
       return;
     }
 
-    if (skipNextFetchRef.current) {
-      skipNextFetchRef.current = false;
-      return;
-    }
-
-    if (filters.period === "custom") {
-      if (!filters.from || !filters.to) {
-        return;
-      }
-
-      if (filters.from > filters.to) {
-        setError({
-          title: "Invalid Date Range",
-          message: "The start date cannot be later than the end date.",
-        });
-        return;
-      }
-    }
-
     // A filter change must prevent stale weekly responses from overwriting
     // the newly selected reporting period, even after the user navigates away.
     for (const entry of evidenceRecoveryRef.current.values()) entry.controller.abort();
@@ -633,6 +622,16 @@ export default function ViewGraphsPage() {
     setOccupancyError("");
     setUtilizationError("");
     setAbsenteeismError("");
+    setKpiResponse(null); setEmailKpiResponse(null); setQualityAuditKpiResponse(null);
+    setOccupancyKpiResponse(null); setHeadcountKpiResponse(null);
+    setUtilizationKpiResponse(null); setAbsenteeismKpiResponse(null);
+    const dateError = validateWowDates(filters.period, filters.referenceDate, filters.from, filters.to);
+    if (dateError) {
+      setError({title:'Select reporting dates',message:dateError});
+      setIsLoading(false); setIsCallsLoading(false); setIsEmailsLoading(false); setIsQaLoading(false);
+      setIsOccupancyLoading(false); setIsHeadcountLoading(false); setIsUtilizationLoading(false); setIsAbsenteeismLoading(false);
+      return;
+    }
 
     try {
       const promises = [];
@@ -642,14 +641,16 @@ export default function ViewGraphsPage() {
         promises.push(
           getCallKpis(callParams)
             .then((res) => {
+              if (weekAbort.signal.aborted) return;
               setKpiResponse(res);
             })
             .catch((err) => {
+              if (weekAbort.signal.aborted) return;
               setError(getErrorMessage(err));
               setKpiResponse(null);
             })
             .finally(() => {
-              setIsCallsLoading(false);
+              if (!weekAbort.signal.aborted) setIsCallsLoading(false);
             }),
         );
       } else {
@@ -662,9 +663,11 @@ export default function ViewGraphsPage() {
         promises.push(
           getEmailKpis(emailParams)
             .then((res) => {
+              if (weekAbort.signal.aborted) return;
               setEmailKpiResponse(res);
             })
             .catch((err) => {
+              if (weekAbort.signal.aborted) return;
               const emailMessage =
                 err?.response?.data?.message ||
                 err?.message ||
@@ -673,7 +676,7 @@ export default function ViewGraphsPage() {
               setEmailKpiResponse(null);
             })
             .finally(() => {
-              setIsEmailsLoading(false);
+              if (!weekAbort.signal.aborted) setIsEmailsLoading(false);
             }),
         );
       } else {
@@ -686,9 +689,11 @@ export default function ViewGraphsPage() {
         promises.push(
           getQualityAuditKpis(qualityAuditParams)
             .then((res) => {
+              if (weekAbort.signal.aborted) return;
               setQualityAuditKpiResponse(res);
             })
             .catch((err) => {
+              if (weekAbort.signal.aborted) return;
               const qualityMessage =
                 err?.response?.data?.message ||
                 err?.message ||
@@ -697,7 +702,7 @@ export default function ViewGraphsPage() {
               setQualityAuditKpiResponse(null);
             })
             .finally(() => {
-              setIsQaLoading(false);
+              if (!weekAbort.signal.aborted) setIsQaLoading(false);
             }),
         );
       } else {
@@ -960,42 +965,6 @@ export default function ViewGraphsPage() {
     return () => { weeklyAbortRef.current?.abort(); };
   }, [loadKpis]);
 
-  useEffect(() => {
-    const callReturnedFilters = kpiResponse?.data?.data?.filters || {};
-    const emailReturnedFilters = emailKpiResponse?.data?.data?.filters || {};
-    const qualityAuditReturnedFilters = qualityAuditKpiResponse?.data?.data?.filters || {};
-    const occupancyReturnedFilters = occupancyKpiResponse?.data?.data?.filters || {};
-    const returnedReferenceDate =
-      callReturnedFilters.referenceDate ||
-      emailReturnedFilters.referenceDate ||
-      qualityAuditReturnedFilters.referenceDate ||
-      occupancyReturnedFilters.referenceDate ||
-      "";
-    if (
-      returnedReferenceDate &&
-      !filters.referenceDate &&
-      filters.period !== "custom"
-    ) {
-      const allAligned =
-        (!showCalls || callReturnedFilters.referenceDate === returnedReferenceDate) &&
-        (!showEmails || emailReturnedFilters.referenceDate === returnedReferenceDate) &&
-        (!showQa || qualityAuditReturnedFilters.referenceDate === returnedReferenceDate) &&
-        (!showOccupancy || occupancyReturnedFilters.referenceDate === returnedReferenceDate);
-      skipNextFetchRef.current = allAligned && !(showOccupancy && filters.period === 'weekly');
-      setFilters((current) => ({
-        ...current,
-        referenceDate: returnedReferenceDate,
-      }));
-    }
-  }, [
-    kpiResponse,
-    emailKpiResponse,
-    qualityAuditKpiResponse,
-    occupancyKpiResponse,
-    filters.referenceDate,
-    filters.period,
-  ]);
-
   const handleSourceChange = (newSources) => {
     setFilters((current) => {
       const nextSource = Array.isArray(newSources) ? newSources : [newSources];
@@ -1132,7 +1101,7 @@ export default function ViewGraphsPage() {
     setFilters((current) => ({
       ...current,
       period: nextPeriod,
-      referenceDate: current.referenceDate || new Date().toISOString().slice(0, 10),
+      referenceDate: current.referenceDate || getWowWeek(manilaToday()).value,
       from: "",
       to: "",
     }));
@@ -1141,7 +1110,7 @@ export default function ViewGraphsPage() {
   const handleReferenceDateChange = (referenceDate) => {
     setFilters((current) => ({
       ...current,
-      referenceDate: referenceDate || "",
+      referenceDate: getWowWeek(referenceDate)?.value || getWowWeek(manilaToday()).value,
     }));
   };
 
@@ -1152,7 +1121,7 @@ export default function ViewGraphsPage() {
 
     setFilters((current) => ({
       ...current,
-      referenceDate: new Date().toISOString().slice(0, 10),
+      referenceDate: getWowWeek(manilaToday()).value,
       from: "",
       to: "",
     }));
@@ -1257,7 +1226,7 @@ export default function ViewGraphsPage() {
         ? "No KPI data is available for the selected reporting range."
         : "";
 
-  const isPdfDisabled = isDownloadingPdf;
+  const isPdfDisabled = isDownloadingPdf || Boolean(validateWowDates(filters.period, filters.referenceDate, filters.from, filters.to));
 
   const isCustomPeriod =
     filters.period === "custom";
@@ -1470,6 +1439,7 @@ export default function ViewGraphsPage() {
                         <>
                           <DatePicker
                             label="From"
+                            getTodayDate={manilaToday} maxDate={filters.to || manilaToday()}
                             value={filters.from}
                             onChange={(from) =>
                               setFilters((current) => ({
@@ -1481,6 +1451,7 @@ export default function ViewGraphsPage() {
 
                           <DatePicker
                             label="To"
+                            getTodayDate={manilaToday} minDate={filters.from || undefined} maxDate={manilaToday()}
                             value={filters.to}
                             onChange={(to) =>
                               setFilters((current) => ({
@@ -1492,8 +1463,8 @@ export default function ViewGraphsPage() {
                         </>
                       ) : (
                         <>
-                          <DatePicker
-                            label="Reference Date"
+                          <WeekPicker
+                            label="Reference Week"
                             value={filters.referenceDate}
                             onChange={handleReferenceDateChange}
                           />
@@ -1510,7 +1481,7 @@ export default function ViewGraphsPage() {
                               type="button"
                               onClick={handleLatestRange}
                               disabled={isLoading}
-                              title="Use the latest available KPI date."
+                              title="Use the current Philippine reporting week."
                               className="inline-flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-sibs-primary-1 shadow-xs transition hover:border-sibs-primary-1 hover:bg-sibs-primary-1 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
                             >
                               <Clock size={12} className="shrink-0" />
@@ -1549,7 +1520,7 @@ export default function ViewGraphsPage() {
                 </div>
               </section>
 
-              {showCalls && error ? (
+              {(showCalls || validateWowDates(filters.period, filters.referenceDate, filters.from, filters.to)) && error ? (
                 <div className="sibs-card relative z-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2 border border-red-200 bg-red-50/60 p-3 text-xs text-red-800 shadow-xs">
                   <div className="flex items-start gap-3">
                     <AlertCircle
@@ -1568,13 +1539,13 @@ export default function ViewGraphsPage() {
                     </div>
                   </div>
 
-                  {typeof error === "object" && error.isDateRangeError ? (
+                  {filters.period === "weekly" && typeof error === "object" && error.isDateRangeError ? (
                     <button
                       type="button"
                       onClick={handleLatestRange}
                       className="inline-flex shrink-0 items-center justify-center rounded-lg border border-red-300 bg-white px-3.5 py-1.5 text-xs font-extrabold text-red-700 shadow-sm transition hover:bg-red-50"
                     >
-                      Use Latest Available Date
+                      Use Current Week
                     </button>
                   ) : null}
                 </div>

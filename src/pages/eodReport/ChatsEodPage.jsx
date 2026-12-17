@@ -1,3 +1,4 @@
+import { getUserAdminAccess } from "@/config/accessControl";
 import { formatManilaDate, exactEodDateRange } from "./eodDate.js";
 import useEodDailyReport from "./useEodDailyReport.js";
 import React, { useEffect, useMemo, useState } from "react";
@@ -49,13 +50,20 @@ function formatDuration(seconds) {
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
+const ALL_EOD_SOURCES = Object.freeze([]);
+
 export default function ChatsEodPage() {
   const dashboard = useDashboardPage();
+  const access = getUserAdminAccess(dashboard.authUser);
+  const managementView = [5,8].includes(access);
+  const teamLeaderView = access === 8;
   const userName = dashboard.authUser?.name || dashboard.authUser?.username || dashboard.userName || "User";
 
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedDate, setSelectedDate] = useState(() => formatManilaDate());
   const [selectedSources, setSelectedSources] = useState([]); // Empty means all sources
+  // Ignore any previously selected source immediately, including on role changes.
+  const effectiveSources = teamLeaderView ? ALL_EOD_SOURCES : selectedSources;
   const [selectedTaskOrders, setSelectedTaskOrders] = useState([]); // Empty means all task orders
   const [selectedCountries, setSelectedCountries] = useState([]);
   const [selectedSkills, setSelectedSkills] = useState([]); // Empty means all skills
@@ -63,41 +71,53 @@ export default function ChatsEodPage() {
   const [countryScopes, setCountryScopes] = useState({});
   const [liveTaskOrders, setLiveTaskOrders] = useState([]);
   const [selectedVersion, setSelectedVersion] = useState("current");
+  const [scopeRefreshKey,setScopeRefreshKey] = useState(0);
+  const [scopeOptionsError,setScopeOptionsError] = useState("");
 
   const reportParams = useMemo(() => ({
     ...exactEodDateRange(selectedDate),
-    sourceSystem: selectedSources.length ? selectedSources.join(",") : "US_VISA",
+    sourceSystem: effectiveSources.length ? effectiveSources.join(",") : "US_VISA",
     taskOrder: selectedTaskOrders.length ? selectedTaskOrders.join(",") : undefined,
     country: selectedCountries.length ? selectedCountries.join(",") : undefined,
     skill: selectedSkills.length ? selectedSkills.join(",") : undefined,
     taskOrderVersionId: selectedVersion,
-  }), [selectedDate, selectedSources, selectedTaskOrders, selectedCountries, selectedSkills, selectedVersion]);
+  }), [selectedDate, effectiveSources, selectedTaskOrders, selectedCountries, selectedSkills, selectedVersion, dashboard.authUser?.username, managementView]);
   const { reportData, isLoading, fetchError, refresh: fetchReport } =
     useEodDailyReport(getChatReport, reportParams, "Failed to load Chat Report from server.");
 
   useEffect(() => {
     let isMounted = true;
+    if(managementView)setScopeOptionsError("");
     getCallSkills({taskOrderVersionId:selectedVersion})
       .then((res) => {
-        if (!isMounted || !res?.data) return;
+        if (!isMounted) return;
+        if (!res?.data || !Array.isArray(res.taskOrders)) throw new Error("Published Task Orders are unavailable.");
         // Chat uses source Skill names, but current country ownership comes
         // exclusively from the active Task Order Ledger.
         setSkillsByCountry(res.chatSkillsByCountry || res.data || {});
         setCountryScopes(res.chatCountryScopes || {});
         setLiveTaskOrders(Array.isArray(res.taskOrders) ? res.taskOrders : []);
+        if (managementView) setSelectedSources(current => {
+          const next = current.filter(source => res.taskOrders.some(order => order.sourceSystem === source));
+          return next.length === current.length ? current : next;
+        });
       })
-      .catch((err) => console.warn("Could not load dynamic source skills:", err?.message));
+      .catch((err) => {
+        if(!isMounted)return;
+        if(managementView){setSkillsByCountry({});setCountryScopes({});setLiveTaskOrders([]);setSelectedSources([]);setScopeOptionsError(err?.response?.data?.message||err?.message||"Could not load authorized report filters.");}
+        else console.warn("Could not load dynamic source skills:", err?.message);
+      });
 
     return () => {
       isMounted = false;
     };
-  }, [selectedVersion]);
+  }, [selectedVersion,scopeRefreshKey,managementView,dashboard.authUser?.username]);
 
-  const sourceOptions = useMemo(() => KPI_SOURCE_OPTIONS, []);
+  const sourceOptions = useMemo(() => managementView ? KPI_SOURCE_OPTIONS.filter(o=>liveTaskOrders.some(t=>t.sourceSystem===o.value)) : KPI_SOURCE_OPTIONS, [managementView,liveTaskOrders]);
 
   const taskOrderOptions = useMemo(
-    () => getTaskOrderOptions(selectedSources, liveTaskOrders),
-    [selectedSources, liveTaskOrders],
+    () => getTaskOrderOptions(effectiveSources, liveTaskOrders),
+    [effectiveSources, liveTaskOrders],
   );
 
   const countryOptions = useMemo(() => {
@@ -212,14 +232,14 @@ export default function ChatsEodPage() {
         />
 
         <main className="sibs-scrollbar flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-2.5 pb-2.5 pt-2.5 sm:gap-3 sm:px-4 sm:pt-3 lg:px-5">
-          <TaskOrderVersionReportControls value={selectedVersion}
+          {!managementView && <TaskOrderVersionReportControls value={selectedVersion}
             onChange={(version) => {setSelectedVersion(version);setSelectedTaskOrders([]);setSelectedCountries([]);setSelectedSkills([]);}}
             reportType="CHAT_WOW" sourceSystem={selectedSources.length?selectedSources.join(','):'US_VISA'}
             taskOrder={selectedTaskOrders} country={selectedCountries} skill={selectedSkills}
-            reportPeriod="custom" reportFrom={selectedDate} reportTo={selectedDate}/>
+            reportPeriod="custom" reportFrom={selectedDate} reportTo={selectedDate}/>}
           <div className="sibs-card relative z-40 shrink-0 overflow-visible bg-white p-2 shadow-xs sm:p-2.5">
-            <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-2 sm:gap-2.5 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
-              <MultiSelectDropdown
+            <div className={`grid grid-cols-1 items-end gap-2 sm:grid-cols-2 sm:gap-2.5 md:grid-cols-3 lg:grid-cols-4 ${teamLeaderView ? "xl:grid-cols-6" : "xl:grid-cols-7"}`}>
+              {!teamLeaderView && <MultiSelectDropdown
                 label="Source System"
                 value={selectedSources}
                 onChange={(value) => {
@@ -233,21 +253,21 @@ export default function ChatsEodPage() {
                 options={sourceOptions}
                 placeholder="All Sources"
                 allOptionLabel="All Sources"
-              />
+              />}
 
               <MultiSelectDropdown
                 label="Task Order"
                 value={selectedTaskOrders}
-                onChange={(value) => setSelectedTaskOrders(Array.isArray(value) ? value : [])}
+                onChange={(value) => {setSelectedTaskOrders(Array.isArray(value) ? value : []); if(managementView){setSelectedCountries([]);setSelectedSkills([]);}}}
                 options={taskOrderOptions}
-                placeholder="All Task Orders"
-                allOptionLabel="All Task Orders"
+                placeholder={managementView?"All Assigned Task Orders":"All Task Orders"}
+                allOptionLabel={managementView?"All Assigned Task Orders":"All Task Orders"}
               />
 
               <MultiSelectDropdown
                 label="Country"
                 value={selectedCountries}
-                onChange={(value) => setSelectedCountries(Array.isArray(value) ? value : [])}
+                onChange={(value) => {setSelectedCountries(Array.isArray(value) ? value : []); if(managementView)setSelectedSkills([]);}}
                 options={countryOptions}
                 placeholder="All Countries"
                 allOptionLabel="All Countries"
@@ -282,7 +302,7 @@ export default function ChatsEodPage() {
               <div className="flex w-full items-center justify-end gap-1.5">
                 <button
                   type="button"
-                  onClick={fetchReport}
+                  onClick={()=>{if(managementView)setScopeRefreshKey(k=>k+1);fetchReport();}}
                   disabled={isLoading}
                   title="Refresh data"
                   className="inline-flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#042c51] bg-[#042c51] px-3 text-xs font-bold text-white shadow-2xs transition hover:bg-[#063d70] hover:border-[#063d70] disabled:cursor-not-allowed disabled:opacity-50"
@@ -314,6 +334,7 @@ export default function ChatsEodPage() {
             ))}
           </div>
 
+          {scopeOptionsError && <p role="alert" className="rounded-lg bg-amber-50 p-2 text-xs text-amber-800">{scopeOptionsError}</p>}
           {fetchError && (
             <div className="shrink-0 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-700">
               <div className="flex items-start gap-2"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><p className="m-0 font-medium">{fetchError}</p></div>

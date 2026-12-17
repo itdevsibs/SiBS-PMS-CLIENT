@@ -1,3 +1,4 @@
+import { getUserAdminAccess } from "@/config/accessControl";
 import { formatManilaDate, exactEodDateRange } from "./eodDate.js";
 import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, RefreshCw } from "lucide-react";
@@ -15,6 +16,7 @@ import useDashboardPage from "@/hooks/useDashboardPage";
 
 export default function EmailsEodPage() {
   const dashboard = useDashboardPage();
+  const managementView = [5,8].includes(getUserAdminAccess(dashboard.authUser));
   const userName = dashboard.authUser?.name || dashboard.authUser?.username || dashboard.userName || "User";
   const [selectedDate, setSelectedDate] = useState(formatManilaDate);
   const [selectedVersion, setSelectedVersion] = useState("current");
@@ -34,13 +36,14 @@ export default function EmailsEodPage() {
         if (!active) return;
         if (!Array.isArray(res?.taskOrders)) throw new Error("Published Task Orders are unavailable.");
         setLiveTaskOrders(res.taskOrders);
+        if(managementView)setSelectedTaskOrders(current=>{const next=current.filter(to=>res.taskOrders.some(o=>o.value===to));return next.length===current.length?current:next;});
       })
       .catch((err) => {
         if (active) setOptionsError(err?.response?.data?.message || err?.message || "Could not load Task Orders.");
       })
       .finally(() => { if (active) setLoadingOptions(false); });
     return () => { active = false; };
-  }, [selectedVersion, refreshKey]);
+  }, [selectedVersion, refreshKey, dashboard.authUser?.username, managementView]);
 
   const taskOrderOptions = useMemo(() => getTaskOrderOptions([], liveTaskOrders), [liveTaskOrders]);
   const filters = useMemo(() => ({
@@ -58,15 +61,15 @@ export default function EmailsEodPage() {
         <AppHeader title="Emails EOD" subtitle="Workforce Management System" userName={userName}
           onMenuClick={() => dashboard.setIsMobileSidebarOpen(true)} onLogoutClick={() => dashboard.setShowLogoutModal(true)} />
         <main className="sibs-scrollbar flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-2.5 pb-2.5 pt-2.5 sm:gap-3 sm:px-4 sm:pt-3 lg:px-5">
-          <TaskOrderVersionReportControls value={selectedVersion} onChange={(version) => {
+          {!managementView && <TaskOrderVersionReportControls value={selectedVersion} onChange={(version) => {
             setSelectedVersion(version); setSelectedTaskOrders([]); setLiveTaskOrders([]);
-          }} allowCompare={false} />
+          }} allowCompare={false} />}
           <div className="sibs-card relative z-40 shrink-0 overflow-visible bg-white p-2 shadow-xs sm:p-2.5">
             <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-3 sm:gap-2.5">
               <MultiSelectDropdown label="Task Order" value={selectedTaskOrders}
                 onChange={(value) => setSelectedTaskOrders(Array.isArray(value) ? value : [])}
-                options={taskOrderOptions} placeholder={loadingOptions ? "Loading Task Orders..." : "All Task Orders"}
-                allOptionLabel="All Task Orders" disabled={loadingOptions || Boolean(optionsError)} />
+                options={taskOrderOptions} placeholder={loadingOptions ? "Loading Task Orders..." : managementView ? "All Assigned Task Orders" : "All Task Orders"}
+                allOptionLabel={managementView?"All Assigned Task Orders":"All Task Orders"} disabled={loadingOptions || Boolean(optionsError)} />
               <DatePicker label="Select Date" value={selectedDate} onChange={(date) => setSelectedDate(date || formatManilaDate())} getTodayDate={formatManilaDate} resetOnClear />
               <button type="button" onClick={() => setRefreshKey((key) => key + 1)}
                 className="inline-flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#042c51] px-3 text-xs font-bold text-white hover:bg-[#063d70]">
@@ -75,7 +78,7 @@ export default function EmailsEodPage() {
             </div>
           </div>
           {optionsError && <div role="alert" className="flex shrink-0 items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800"><AlertCircle size={14} />{optionsError}</div>}
-          <EmailsDrillDownModalContent key={JSON.stringify([refreshKey, selectedDate, selectedVersion, selectedTaskOrders])} standalone series={series} selectedIndex={0} filters={filters} />
+          <EmailsDrillDownModalContent key={JSON.stringify([refreshKey, selectedDate, selectedVersion, selectedTaskOrders, dashboard.authUser?.username, managementView])} standalone series={series} selectedIndex={0} filters={filters} />
         </main>
       </div>
       <ConfirmationModal isOpen={dashboard.showLogoutModal} title="Confirm logout" message="Are you sure you want to logout?"

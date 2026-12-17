@@ -339,6 +339,16 @@ function WfmImportDataPage() {
         return;
       }
 
+      if (isUsVisa && error?.response?.data?.code === "EMPTY_IMPORT_FILE") {
+        setErrorModalInfo({
+          title: "Empty File",
+          message: "The uploaded file does not contain any data records. Please select a file with data and try again.",
+          kind: "empty-import",
+          fileName: file.name,
+        });
+        return;
+      }
+
       console.error("Import failed:", error);
       setErrorModalInfo({
         title: "Import Failed",
