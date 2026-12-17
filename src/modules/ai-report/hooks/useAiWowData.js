@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { getWowWeek, manilaToday, validateWowDates } from "../../../components/common/filters/wowReportingWeeks.js";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   fetchAiCallKpis,
   fetchAiEmailKpis,
@@ -22,9 +23,10 @@ const DEFAULT_FILTERS = {
 };
 
 export function useAiWowData(initialSection = "") {
-  const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  const [filters, setFilters] = useState(() => ({...DEFAULT_FILTERS,referenceDate:getWowWeek(manilaToday()).value}));
   const [activeSection, setActiveSection] = useState(initialSection);
 
+  const epochRef = useRef(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -33,6 +35,8 @@ export function useAiWowData(initialSection = "") {
   const [qaKpiData, setQaKpiData] = useState(null);
   const [occupancyKpiData, setOccupancyKpiData] = useState(null);
   const [skillsList, setSkillsList] = useState([]);
+
+  useEffect(() => { setActiveSection(initialSection); }, [initialSection]);
 
   // Load skills list on mount
   useEffect(() => {
@@ -67,6 +71,11 @@ export function useAiWowData(initialSection = "") {
   }, []);
 
   const refreshData = useCallback(async () => {
+    const epoch = ++epochRef.current;
+    const current = () => epoch === epochRef.current;
+    setCallKpiData(null); setEmailKpiData(null); setQaKpiData(null); setOccupancyKpiData(null);
+    const invalid = validateWowDates(filters.period, filters.referenceDate, filters.dateFrom, filters.dateTo);
+    if (invalid) { setError(invalid); setLoading(false); return; }
     setLoading(true);
     setError(null);
     const params = buildParams(filters);
@@ -79,6 +88,7 @@ export function useAiWowData(initialSection = "") {
       if (!section || section === "calls") {
         promises.push(
           fetchAiCallKpis(params).then((res) => {
+            if (!current()) return;
             if (res.success) setCallKpiData(res.data);
             else setError(res.error);
           }),
@@ -89,6 +99,7 @@ export function useAiWowData(initialSection = "") {
       if (!section || section === "emails") {
         promises.push(
           fetchAiEmailKpis(params).then((res) => {
+            if (!current()) return;
             if (res.success) setEmailKpiData(res.data);
           }),
         );
@@ -98,6 +109,7 @@ export function useAiWowData(initialSection = "") {
       if (!section || section === "qa") {
         promises.push(
           fetchAiQualityAuditKpis(params).then((res) => {
+            if (!current()) return;
             if (res.success) setQaKpiData(res.data);
           }),
         );
@@ -107,6 +119,7 @@ export function useAiWowData(initialSection = "") {
       if (!section || section === "occupancy") {
         promises.push(
           fetchAiOccupancyKpis(params).then((res) => {
+            if (!current()) return;
             if (res.success) setOccupancyKpiData(res.data);
           }),
         );
@@ -114,14 +127,15 @@ export function useAiWowData(initialSection = "") {
 
       await Promise.all(promises);
     } catch (err) {
-      setError(err?.message || "Failed to load AI WoW report data");
+      if (current()) setError(err?.message || "Failed to load AI WoW report data");
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
   }, [activeSection, filters, buildParams]);
 
   useEffect(() => {
     refreshData();
+    return () => { epochRef.current++; };
   }, [refreshData]);
 
   // Dynamic filter options based on selection

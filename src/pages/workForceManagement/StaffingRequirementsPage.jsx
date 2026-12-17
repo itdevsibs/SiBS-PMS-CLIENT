@@ -10,7 +10,7 @@ import AppModal from '@/components/common/ui/AppModal';
 import ConfirmationModal from '@/components/common/ui/ConfirmationModal';
 import LoadingModal from '@/components/common/ui/LoadingModal';
 import useDashboardPage from '@/hooks/useDashboardPage';
-import { PERMISSIONS } from '@/config/accessControl';
+import { PERMISSIONS, getUserAdminAccess } from '@/config/accessControl';
 
 import { getStaffingRequirements, getStaffingRequirementHistory, getStaffingDailyCoverage, saveStaffingRequirements, deleteStaffingRequirements, getStaffingTaskOrders } from '@/lib/axios/staffing-requirements';
 
@@ -46,13 +46,14 @@ function toOption(row) {
   if (!/^TO\d+$/.test(id) || !Number.isSafeInteger(profileId) || profileId <= 0) return null;
   // Display the authoritative profile name, not a hardcoded account label.
   const label = String(row.name || '').trim();
-  return { value: id, label: label || `${id} · ${row.region || row.taskOrderCode}`, profileId };
+  return { value: id, label: label || `${id} · ${row.region || row.taskOrderCode}`, profileId, currentManagedAgentCount:Number.isSafeInteger(row.currentManagedAgentCount)&&row.currentManagedAgentCount>=0?row.currentManagedAgentCount:null, managedRosterAsOf:typeof row.managedRosterAsOf==='string'?row.managedRosterAsOf:null };
 }
 const field = 'h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 placeholder:text-slate-400 outline-none transition focus:border-[#0b3b68] focus:ring-2 focus:ring-[#0b3b68]/10 hover:border-slate-300';
 const button = 'inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-50';
 
 export default function StaffingRequirementsPage() {
   const dashboard = useDashboardPage();
+  const management = [5,8].includes(getUserAdminAccess(dashboard.authUser));
   const canEdit = dashboard.hasPermission(PERMISSIONS.WFM_EDIT_STAFFING);
   const [taskOrders, setTaskOrders] = useState([]);
   const [taskOrderId, setTaskOrderId] = useState('');
@@ -112,18 +113,18 @@ export default function StaffingRequirementsPage() {
       setTaskOrders(options);
       setTaskOrderId(previous => options.some(option => option.value === previous) ? previous : (options[0]?.value || ''));
       if (!options.length) setError('No active Task Order profiles were found in the Task Order Ledger Profiles.');
-    }).catch(e => { if (active) setError(e?.response?.data?.message || e.message); });
+    }).catch(e => { if (active) { setTaskOrders([]); setTaskOrderId(''); setRecords([]); setCoverage(null); setError(e?.response?.data?.message || e.message); } });
     return () => { active = false; };
   }, [reload]);
 
   useEffect(() => {
     if (!taskOrderId) return undefined;
     let active = true;
-    setLoading(true); setError('');
+    setLoading(true); setError(''); setRecords([]); setHistory([]); setCoverage(null);
     const filters = { taskOrderId, dateFrom: shift(calendar.first, -14), dateTo: calendar.dates[calendar.dates.length - 1] };
     Promise.all([
       getStaffingRequirements(filters),
-      getStaffingRequirementHistory(filters),
+      management?Promise.resolve([]):getStaffingRequirementHistory(filters),
     ]).then(([rows, changes]) => {
       if (!active) return;
       setRecords(rows); setHistory(changes);
@@ -131,11 +132,11 @@ export default function StaffingRequirementsPage() {
       .finally(() => { if (active) setLoading(false); });
     // Schedule-only query has a separate failure state: users can still edit
     // requirements even when Kronos is offline.
-    getStaffingDailyCoverage({ taskOrderId, dateFrom: calendar.dates[0], dateTo: calendar.dates[calendar.dates.length - 1] })
+    if (!management) getStaffingDailyCoverage({ taskOrderId, dateFrom: calendar.dates[0], dateTo: calendar.dates[calendar.dates.length - 1] })
       .then(data => { if (active) setCoverage(data); })
       .catch(() => { if (active) setCoverage({ days: [], scheduleError: 'Headcount coverage is temporarily unavailable.' }); });
     return () => { active = false; };
-  }, [taskOrderId, calendar, reload]);
+  }, [taskOrderId, calendar, reload, management]);
 
   useEffect(() => {
     const row = recordMap.get(selected);
@@ -270,6 +271,7 @@ export default function StaffingRequirementsPage() {
 
   const monthTitle = dateOf(month).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const selectedDay = coverageMap.get(selected);
+  const managedRosterOption=taskOrders.find(t=>t.value===taskOrderId);
 
   return (
     <section className="font-jakarta flex h-screen max-h-[100dvh] min-h-screen overflow-hidden bg-[#eef3f7] text-sibs-primary-1">
@@ -289,6 +291,7 @@ export default function StaffingRequirementsPage() {
                   <div>
                     <h2 className="text-base font-black">{monthTitle}</h2>
                     <p className="text-[11px] text-slate-500">{publishedDays} dates with published requirements</p>
+                    {management&&managedRosterOption?.currentManagedAgentCount!=null&&<p className="text-[11px] font-semibold text-slate-600">Current assigned agents: {managedRosterOption.currentManagedAgentCount} · as of {managedRosterOption.managedRosterAsOf}</p>}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <div className="w-56 sm:w-64">
@@ -326,7 +329,7 @@ export default function StaffingRequirementsPage() {
                         Today
                       </button>
                       <button className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 shadow-xs hover:border-[#0b3b68] hover:bg-slate-50 hover:text-[#0b3b68] transition active:scale-95" type="button" onClick={() => { setMonth(changeMonth(month, 1)); }} aria-label="Next month"><ChevronRight size={18} strokeWidth={2.5} /></button>
-                      <button
+                      {!management&&<button
                         type="button"
                         onClick={() => setShowAuditModal(true)}
                         className="flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-bold text-slate-700 shadow-xs hover:border-[#0b3b68] hover:bg-slate-50 hover:text-[#0b3b68] transition active:scale-95 ml-1"
@@ -334,7 +337,7 @@ export default function StaffingRequirementsPage() {
                       >
                         <History size={14} className="text-[#0b3b68]" />
                         <span>Audit Logs</span>
-                      </button>
+                      </button>}
                     </div>
                   </div>
                 </div>
@@ -396,7 +399,7 @@ export default function StaffingRequirementsPage() {
                           </div>
                           <div className="mt-1 flex items-center gap-1 text-[9px] leading-none text-slate-500">
                             <span className={`h-1 w-1 shrink-0 rounded-full ${actual?.actualHeadcount != null ? 'bg-slate-300' : 'bg-slate-200'}`} />
-                            <span>{actual?.actualHeadcount != null ? `${actual.actualHeadcount} Active` : '— Active'}</span>
+                            <span>{management?'TO target only':actual?.actualHeadcount != null ? `${actual.actualHeadcount} Active` : '— Active'}</span>
                           </div>
                         </div>
                       </button>;
@@ -466,7 +469,7 @@ export default function StaffingRequirementsPage() {
                           </p>
                         </div>
                         <div className="rounded-xl border border-slate-200/80 bg-gradient-to-b from-slate-50/60 to-white p-3 transition shadow-xs">
-                          <p className="text-[10px] font-bold tracking-wider text-slate-500 uppercase">Actual HC</p>
+                          <p className="text-[10px] font-bold tracking-wider text-slate-500 uppercase">{management?"Team coverage unavailable":"Actual HC"}</p>
                           <p className="mt-1 text-2xl font-black text-slate-700">
                             {selectedDay?.actualHeadcount ?? '—'}
                           </p>

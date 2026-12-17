@@ -20,6 +20,7 @@ export const PERMISSIONS = Object.freeze({
   VIEW_TEAM_PERFORMANCE: "VIEW_TEAM_PERFORMANCE",
   VIEW_OPERATIONS_PERFORMANCE: "VIEW_OPERATIONS_PERFORMANCE",
   VIEW_WOW_REPORT: "VIEW_WOW_REPORT",
+  VIEW_US_VISA_OPERATIONAL_REPORT: "VIEW_US_VISA_OPERATIONAL_REPORT",
   WFM_IMPORT_DATA: "WFM_IMPORT_DATA",
   WFM_IMPORT_REPOSITORY: "WFM_IMPORT_REPOSITORY",
   WFM_HISTORY_LOGS: "WFM_HISTORY_LOGS",
@@ -30,6 +31,7 @@ export const PERMISSIONS = Object.freeze({
   VIEW_EMPLOYEE_LEDGER: "VIEW_EMPLOYEE_LEDGER",
   VIEW_OCCUPANCY: "VIEW_OCCUPANCY",
   VIEW_US_VISA_EMPLOYEE_KPI: "VIEW_US_VISA_EMPLOYEE_KPI",
+  VIEW_US_VISA_EMPLOYEE_INCENTIVES: "VIEW_US_VISA_EMPLOYEE_INCENTIVES",
   VIEW_ATTENDANCE_SHEET: "VIEW_ATTENDANCE_SHEET",
   VIEW_CALLS_REPORT: "VIEW_CALLS_REPORT",
   VIEW_CHAT_REPORT: "VIEW_CHAT_REPORT",
@@ -98,12 +100,11 @@ const PERMISSION_RULES = Object.freeze({
   [PERMISSIONS.VIEW_OPERATIONS_PERFORMANCE]: {
     access: [ACCESS.OM],
   },
+  [PERMISSIONS.VIEW_US_VISA_OPERATIONAL_REPORT]: { access: [ACCESS.OM, ACCESS.TL, ACCESS.BOD, ACCESS.SUPER_ADMIN, ACCESS.WFM, ACCESS.SOM] },
   [PERMISSIONS.VIEW_WOW_REPORT]: {
     access: [
-      ACCESS.OM,
       ACCESS.BOD,
       ACCESS.SUPER_ADMIN,
-      ACCESS.TL,
       ACCESS.WFM,
       ACCESS.SOM,
     ],
@@ -118,16 +119,16 @@ const PERMISSION_RULES = Object.freeze({
     access: [ACCESS.WFM, ACCESS.SUPER_ADMIN],
   },
   [PERMISSIONS.WFM_TASK_ORDER_LEDGER]: {
-    access: [ACCESS.WFM, ACCESS.SUPER_ADMIN],
+    access: [ACCESS.OM, ACCESS.TL, ACCESS.WFM, ACCESS.SUPER_ADMIN],
   },
   [PERMISSIONS.WFM_STAFFING_CALENDAR]: {
-    access: [ACCESS.WFM, ACCESS.SUPER_ADMIN, ACCESS.BOD, ACCESS.OM, ACCESS.SOM],
+    access: [ACCESS.WFM, ACCESS.SUPER_ADMIN, ACCESS.BOD, ACCESS.OM, ACCESS.TL, ACCESS.SOM],
   },
   [PERMISSIONS.WFM_EDIT_STAFFING]: {
     access: [ACCESS.WFM],
   },
   [PERMISSIONS.VIEW_EMPLOYEE_LEDGER]: {
-    access: [
+    access: [ACCESS.OM, ACCESS.TL, 
       ACCESS.BOD,
       ACCESS.SUPER_ADMIN,
       ACCESS.WFM,
@@ -136,6 +137,9 @@ const PERMISSION_RULES = Object.freeze({
     ],
   },
   [PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI]: {
+    access: [ACCESS.OM, ACCESS.TL, ACCESS.SUPER_ADMIN, ACCESS.WFM],
+  },
+  [PERMISSIONS.VIEW_US_VISA_EMPLOYEE_INCENTIVES]: {
     access: [ACCESS.SUPER_ADMIN, ACCESS.WFM],
   },
   [PERMISSIONS.VIEW_OCCUPANCY]: {
@@ -149,7 +153,7 @@ const PERMISSION_RULES = Object.freeze({
     ],
   },
   [PERMISSIONS.VIEW_ATTENDANCE_SHEET]: {
-    access: [ACCESS.SUPER_ADMIN, ACCESS.WFM],
+    access: [ACCESS.SUPER_ADMIN, ACCESS.WFM, ACCESS.OM, ACCESS.TL],
   },
   [PERMISSIONS.VIEW_CALLS_REPORT]: {
     access: [
@@ -283,21 +287,21 @@ export const DASHBOARD_MODULES = Object.freeze([
         name: "Calls",
         iconKey: "phone-call",
         path: "/eod-report/calls",
-        permission: PERMISSIONS.VIEW_CALLS_REPORT,
+        permission: PERMISSIONS.VIEW_US_VISA_OPERATIONAL_REPORT,
       },
       {
         key: "eod-emails",
         name: "Emails",
         iconKey: "mail",
         path: "/eod-report/emails",
-        permission: PERMISSIONS.VIEW_WOW_REPORT,
+        permission: PERMISSIONS.VIEW_US_VISA_OPERATIONAL_REPORT,
       },
       {
         key: "eod-chats",
         name: "Chats",
         iconKey: "message-circle",
         path: "/eod-report/chats",
-        permission: PERMISSIONS.VIEW_CHAT_REPORT,
+        permission: PERMISSIONS.VIEW_US_VISA_OPERATIONAL_REPORT,
       },
     ],
   },
@@ -306,13 +310,6 @@ export const DASHBOARD_MODULES = Object.freeze([
     name: "Employee KPI Management",
     iconKey: "clipboard-list",
     submodules: [
-      {
-        key: "employee-summary",
-        name: "Employee Summary",
-        iconKey: "clipboard-list",
-        path: "/employee-kpi/summary",
-        permission: PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI,
-      },
       {
         key: "employee-kpi-report",
         name: "Employee KPI",
@@ -325,7 +322,7 @@ export const DASHBOARD_MODULES = Object.freeze([
         name: "Incentive Management",
         iconKey: "bar-chart",
         path: "/employee-kpi/incentives",
-        permission: PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI,
+        permission: PERMISSIONS.VIEW_US_VISA_EMPLOYEE_INCENTIVES,
       },
     ],
   },
@@ -376,7 +373,7 @@ export const DASHBOARD_MODULES = Object.freeze([
         name: "Occupancy",
         iconKey: "users",
         path: "/occupancy",
-        permission: PERMISSIONS.VIEW_OCCUPANCY,
+        permission: PERMISSIONS.VIEW_US_VISA_OPERATIONAL_REPORT,
       },
       {
         key: "attendance-sheet",
@@ -551,12 +548,13 @@ export const DASHBOARD_MODULES = Object.freeze([
 ]);
 
 const ROUTE_PERMISSION_RULES = Object.freeze([
-  { paths: ["/employee-kpi/summary", "/employee-kpi/report", "/employee-kpi/incentives"], permission: PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI },
+  { paths: ["/employee-kpi/summary", "/employee-kpi/report"], permission: PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI },
+  { paths: ["/employee-kpi/incentives"], permission: PERMISSIONS.VIEW_US_VISA_EMPLOYEE_INCENTIVES },
   { paths: ["/agent"], permission: PERMISSIONS.VIEW_OWN_PERFORMANCE },
   { paths: ["/tl"], permission: PERMISSIONS.VIEW_TEAM_PERFORMANCE },
   { paths: ["/om"], permission: PERMISSIONS.VIEW_OPERATIONS_PERFORMANCE },
   {
-    paths: ["/bod", "/som", "/view-graphs", "/ai-report/view-graphs", "/eod-report/emails"],
+    paths: ["/bod", "/som", "/view-graphs", "/ai-report/view-graphs"],
     permission: PERMISSIONS.VIEW_WOW_REPORT,
   },
   { paths: ["/import-data"], permission: PERMISSIONS.WFM_IMPORT_DATA },
@@ -578,8 +576,9 @@ const ROUTE_PERMISSION_RULES = Object.freeze([
     paths: ["/employee-master-data", "/ai-report/employee-master-data"],
     permission: PERMISSIONS.VIEW_EMPLOYEE_LEDGER,
   },
+  { paths: ["/occupancy", "/eod-report/calls", "/eod-report/emails", "/eod-report/chats", "/calls-report", "/chat-reports"], permission: PERMISSIONS.VIEW_US_VISA_OPERATIONAL_REPORT },
   {
-    paths: ["/occupancy", "/ai-report/occupancy"],
+    paths: ["/ai-report/occupancy"],
     permission: PERMISSIONS.VIEW_OCCUPANCY,
   },
   {
@@ -587,11 +586,11 @@ const ROUTE_PERMISSION_RULES = Object.freeze([
     permission: PERMISSIONS.VIEW_ATTENDANCE_SHEET,
   },
   {
-    paths: ["/calls-report", "/ai-report/calls-report", "/eod-report/calls"],
+    paths: ["/ai-report/calls-report"],
     permission: PERMISSIONS.VIEW_CALLS_REPORT,
   },
   {
-    paths: ["/chat-reports", "/ai-report/chat-reports", "/eod-report/chats"],
+    paths: ["/ai-report/chat-reports"],
     permission: PERMISSIONS.VIEW_CHAT_REPORT,
   },
   {
@@ -765,13 +764,16 @@ export function hasPermissionForUser(user, permission) {
 
   // Match the API's explicit access-level policy; assigned-account fallback
   // alone does not establish individual KPI access. The backend verifies JWT type.
-  if (permission === PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI) {
+  if ([PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI, PERMISSIONS.VIEW_US_VISA_EMPLOYEE_INCENTIVES].includes(permission)) {
     const claim = user.adminAccess ?? user.admin_access;
     const level = typeof claim === "number" || (typeof claim === "string" && /^\d+$/.test(claim)) ? Number(claim) : 0;
-    return [ACCESS.SUPER_ADMIN, ACCESS.WFM].includes(level) &&
+    return (permission === PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI ? [ACCESS.SUPER_ADMIN, ACCESS.WFM, ACCESS.OM, ACCESS.TL] : [ACCESS.SUPER_ADMIN, ACCESS.WFM]).includes(level) &&
       !chosen.includes("front") && user.tokenType === "admin";
   }
 
+  if (permission === PERMISSIONS.VIEW_US_VISA_OPERATIONAL_REPORT && [ACCESS.OM, ACCESS.TL].includes(getUserAdminAccess(user))) return user.tokenType === "admin" && !chosen.includes("front");
+  if ([ACCESS.OM, ACCESS.TL].includes(getUserAdminAccess(user)) && [PERMISSIONS.WFM_TASK_ORDER_LEDGER, PERMISSIONS.WFM_STAFFING_CALENDAR, PERMISSIONS.VIEW_EMPLOYEE_LEDGER, PERMISSIONS.VIEW_ATTENDANCE_SHEET].includes(permission)) return user.tokenType === "admin";
+  if ([ACCESS.OM, ACCESS.TL].includes(getUserAdminAccess(user)) && [PERMISSIONS.VIEW_WOW_REPORT, PERMISSIONS.VIEW_OCCUPANCY, PERMISSIONS.VIEW_CALLS_REPORT, PERMISSIONS.VIEW_CHAT_REPORT].includes(permission)) return false;
   const rule = PERMISSION_RULES[permission];
   if (!rule) return false;
 
@@ -814,6 +816,7 @@ export function getAllowedModules(user) {
   if (!user) return [];
 
   return DASHBOARD_MODULES.map((module) => {
+    if (module.permission && !hasPermissionForUser(user, module.permission)) return null;
     // If the module has submodules, filter them by permission (including nested submodules)
     if (Array.isArray(module.submodules) && module.submodules.length > 0) {
       const allowedSubmodules = filterSubmodules(module.submodules, user);

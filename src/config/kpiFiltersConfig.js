@@ -1,26 +1,10 @@
 // Configuration and resolver functions for WFM KPI filter options.
 
+import { getWowWeek, manilaToday } from '../components/common/filters/wowReportingWeeks.js';
+
 export const PERIOD_OPTIONS = [
-  {
-    value: "weekly",
-    label: "Weekly",
-  },
-  {
-    value: "monthly",
-    label: "Monthly",
-  },
-  {
-    value: "quarterly",
-    label: "Quarterly",
-  },
-  {
-    value: "annually",
-    label: "Annually",
-  },
-  {
-    value: "custom",
-    label: "Custom",
-  },
+  { value: "weekly", label: "Weekly" },
+  { value: "custom", label: "Custom Daily" },
 ];
 
 export const SOURCE_OPTIONS = [
@@ -725,7 +709,7 @@ export const DEFAULT_FILTERS = {
   country: [],
   lob: "",
   period: "weekly",
-  referenceDate: new Date().toISOString().slice(0, 10),
+  referenceDate: getWowWeek(manilaToday()).value,
   from: "",
   to: "",
 };

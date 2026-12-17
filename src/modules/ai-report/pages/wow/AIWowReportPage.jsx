@@ -14,6 +14,9 @@ import QualityAuditKpiDashboard from "@/components/modules/kpi/QualityAuditKpiDa
 import OccupancyKpiDashboard from "@/components/modules/kpi/OccupancyKpiDashboard";
 
 import MultiSelectDropdown from "@/components/common/filters/MultiSelectDropdown";
+import WeekPicker from "@/components/common/filters/WeekPicker";
+import SingleSelectDropdown from "@/components/common/filters/SingleSelectDropdown";
+import { getWowWeek, manilaToday } from "@/components/common/filters/wowReportingWeeks.js";
 import DatePicker from "@/components/common/filters/DatePicker";
 import { SOURCE_OPTIONS, PERIOD_OPTIONS } from "../../adapters/wowDataAdapter";
 
@@ -172,28 +175,19 @@ export default function AIWowReportPage() {
                 />
               )}
 
-              {/* Period */}
-              <MultiSelectDropdown
+              <SingleSelectDropdown
                 label="Period"
                 value={filters.period}
-                onChange={(val) => setFilters((prev) => ({ ...prev, period: val }))}
+                onChange={(event) => setFilters(prev => ({...prev, period:event.target.value}))}
                 options={PERIOD_OPTIONS}
-                placeholder="Period"
               />
-
-              {/* Date Filter */}
-              <DatePicker
-                label={filters.period === "custom" ? "Date From" : "Reference Date"}
-                value={filters.period === "custom" ? filters.dateFrom : filters.referenceDate}
-                onChange={(e) => {
-                  const val = typeof e === "string" ? e : e?.target?.value;
-                  setFilters((prev) =>
-                    filters.period === "custom"
-                      ? { ...prev, dateFrom: val }
-                      : { ...prev, referenceDate: val }
-                  );
-                }}
-              />
+              {filters.period === 'custom' ? <>
+                <DatePicker label="From" value={filters.dateFrom} getTodayDate={manilaToday} maxDate={filters.dateTo || manilaToday()} onChange={dateFrom=>setFilters(prev=>({...prev,dateFrom}))}/>
+                <DatePicker label="To" value={filters.dateTo} getTodayDate={manilaToday} minDate={filters.dateFrom || undefined} maxDate={manilaToday()} onChange={dateTo=>setFilters(prev=>({...prev,dateTo}))}/>
+              </> : <>
+                <WeekPicker value={filters.referenceDate} onChange={referenceDate=>setFilters(prev=>({...prev,referenceDate}))}/>
+                <button type="button" className="h-8 rounded-lg border border-slate-200 bg-white text-xs font-bold text-sibs-primary-1" onClick={()=>setFilters(prev=>({...prev,referenceDate:getWowWeek(manilaToday()).value}))}>Latest</button>
+              </>}
             </div>
           </div>
         )}

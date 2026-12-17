@@ -1,3 +1,4 @@
+import {getUserAdminAccess} from "@/config/accessControl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
@@ -62,6 +63,7 @@ const STATUS_OPTIONS = [
   { value: "plannedLeave", label: "Planned Leave" },
   { value: "unplannedLeave", label: "Unplanned Leave" },
   { value: "pendingLeaveApproval", label: "Pending Leave Approval" },
+  { value: "unapprovedLeave", label: "Unapproved Leave" },
   { value: "leaveCoverageReview", label: "Leave Coverage Requires Review" },
   { value: "leaveUnavailable", label: "Leave Verification Unavailable" },
 ];
@@ -398,6 +400,7 @@ function StatusPill({ active, activeText, inactiveText }) {
 
 export default function AttendanceSheetPage() {
   const dashboard = useDashboardPage();
+  const management = [5,8].includes(getUserAdminAccess(dashboard.authUser));
   const [selectedAccount, setSelectedAccount] = useState(null);
   const selectedAccountId = selectedAccount ? String(selectedAccount.accountId) : "";
   const [isLoadingMetadata, setIsLoadingMetadata] = useState(true);
@@ -760,7 +763,7 @@ export default function AttendanceSheetPage() {
               <SingleSelectDropdown
                 label="Role"
                 value={roleFilter}
-                options={ROLE_OPTIONS}
+                options={management ? ROLE_OPTIONS.filter(option => option.value !== "TEAM_LEADER") : ROLE_OPTIONS}
                 onChange={(event) => {
                   attendanceRequestId.current += 1;
                   foregroundAbort.current?.abort();
@@ -971,7 +974,7 @@ export default function AttendanceSheetPage() {
                                 className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
                                   attendanceStatus === "Present" || attendanceStatus === "Complete"
                                     ? "bg-green-100 text-green-700 border border-green-200"
-                                    : attendanceStatus === "Absent"
+                                    : attendanceStatus === "Absent" || attendanceStatus === "Unapproved Leave"
                                     ? "bg-rose-100 text-rose-700 border border-rose-200"
                                     : attendanceStatus === "Planned Leave"
                                     ? "bg-indigo-100 text-indigo-700 border border-indigo-200"

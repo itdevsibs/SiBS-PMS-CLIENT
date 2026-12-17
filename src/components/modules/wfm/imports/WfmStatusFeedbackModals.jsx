@@ -11,6 +11,26 @@ import AppModal from "@/components/common/ui/AppModal";
 import { Button } from "@/components/common/ui/Button";
 import BatchDetailStat from "@/components/modules/wfm/imports/WfmBatchDetailStat";
 
+export function EmptyUploadAlertModal({ info, onClose }) {
+  return (
+    <AppModal isOpen={Boolean(info)} className="max-w-sm" textAlign="center">
+      <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-600">
+        <AlertTriangle className="h-6 w-6" aria-hidden="true" />
+      </div>
+      <p className="m-0 text-lg font-bold text-sibs-primary-1">Empty File</p>
+      <p className="mt-2 mb-0 text-sm text-sibs-tertiary-5">{info?.message}</p>
+      <div className="mt-4 flex items-center gap-3 rounded-lg border border-sibs-tertiary-10 bg-slate-50 p-3 text-left">
+        <FileSpreadsheet className="h-5 w-5 shrink-0 text-emerald-600" aria-hidden="true" />
+        <div className="min-w-0">
+          <p className="m-0 break-all text-sm font-semibold text-sibs-primary-1">{info?.fileName}</p>
+          <p className="m-0 text-xs text-sibs-tertiary-5">0 data records found</p>
+        </div>
+      </div>
+      <Button type="button" onClick={onClose} className="mt-5 h-10 w-full rounded-lg bg-sibs-primary-1 text-white hover:bg-sibs-tertiary-4">OK</Button>
+    </AppModal>
+  );
+}
+
 export function DuplicateUploadAlertModal({ duplicateUploadAlert, onClose }) {
   return (
     <AppModal isOpen={Boolean(duplicateUploadAlert)} className="max-w-sm" textAlign="center">

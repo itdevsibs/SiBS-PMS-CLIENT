@@ -8,6 +8,7 @@ import WfmReadOnlyExcelModal from "@/components/modules/wfm/imports/WfmReadOnlyE
 import {
   AddedUploadSuccessModal,
   DuplicateUploadAlertModal,
+  EmptyUploadAlertModal,
   RemovedUploadSuccessModal,
 } from "@/components/modules/wfm/imports/WfmStatusFeedbackModals";
 import WfmTaskOrderModal from "@/components/modules/wfm/imports/WfmTaskOrderModal";
@@ -222,8 +223,12 @@ export default function WfmImportModals({
         totalRows={importProgressDetail?.totalRows}
       />
 
+      <EmptyUploadAlertModal
+        info={errorModalInfo?.kind === "empty-import" ? errorModalInfo : null}
+        onClose={onCloseErrorInfo}
+      />
       <ConfirmationModal
-        isOpen={Boolean(errorModalInfo)}
+        isOpen={Boolean(errorModalInfo) && errorModalInfo.kind !== "empty-import"}
         title={errorModalInfo?.title || "Notification"}
         message={errorModalInfo?.message || "An issue occurred."}
         confirmText="OK"

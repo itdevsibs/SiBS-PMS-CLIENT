@@ -1,3 +1,4 @@
+import { getUserAdminAccess } from "@/config/accessControl";
 import { formatManilaDate, exactEodDateRange } from "./eodDate.js";
 import useEodDailyReport from "./useEodDailyReport.js";
 import { callRate, completeCallSum, formatCallRate } from "@/components/modules/kpi/callRate.js";
@@ -57,8 +58,13 @@ function formatSourceAht(seconds) {
   return hours ? `${pad(hours)}:${pad(minutes)}:${pad(secondsPart)}` : `${pad(minutes)}:${pad(secondsPart)}`;
 }
 
+const ALL_EOD_SOURCES = Object.freeze([]);
+
 export default function CallsEodPage() {
   const dashboard = useDashboardPage();
+  const access = getUserAdminAccess(dashboard.authUser);
+  const managementView = [5,8].includes(access);
+  const teamLeaderView = access === 8;
 
   const userName =
     dashboard.authUser?.name || dashboard.authUser?.username || dashboard.userName || "User";
@@ -81,6 +87,8 @@ export default function CallsEodPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedDate, setSelectedDate] = useState(() => formatManilaDate()); // Default to today's date
   const [selectedSources, setSelectedSources] = useState([]); // Empty means all sources
+  // Ignore any previously selected source immediately, including on role changes.
+  const effectiveSources = teamLeaderView ? ALL_EOD_SOURCES : selectedSources;
   const [selectedTaskOrders, setSelectedTaskOrders] = useState([]); // Empty means all task orders
   const [selectedCountries, setSelectedCountries] = useState([]); // Empty means all countries
   const [selectedSkills, setSelectedSkills] = useState([]); // Empty means all skills
@@ -88,6 +96,8 @@ export default function CallsEodPage() {
   const [countryScopes, setCountryScopes] = useState({});
   const [versionTaskOrders, setVersionTaskOrders] = useState([]);
   const [selectedVersion, setSelectedVersion] = useState("current");
+  const [scopeRefreshKey,setScopeRefreshKey] = useState(0);
+  const [scopeOptionsError,setScopeOptionsError] = useState("");
 
   // Pagination state
   const [currentPage, setCurrentPage] = useState(1);
@@ -95,38 +105,48 @@ export default function CallsEodPage() {
 
   const reportParams = useMemo(() => ({
     ...exactEodDateRange(selectedDate),
-    sourceSystem: selectedSources.length ? selectedSources.join(",") : "US_VISA",
+    sourceSystem: effectiveSources.length ? effectiveSources.join(",") : "US_VISA",
     taskOrder: selectedTaskOrders.length ? selectedTaskOrders.join(",") : undefined,
     country: selectedCountries.length ? selectedCountries.join(",") : undefined,
     skill: selectedSkills.length ? selectedSkills.join(",") : undefined,
     taskOrderVersionId: selectedVersion,
-  }), [selectedDate, selectedSources, selectedTaskOrders, selectedCountries, selectedSkills, selectedVersion]);
+  }), [selectedDate, effectiveSources, selectedTaskOrders, selectedCountries, selectedSkills, selectedVersion, dashboard.authUser?.username, managementView]);
   const { reportData, isLoading, fetchError, refresh: fetchCallsReport } =
     useEodDailyReport(getCallsReport, reportParams, "Failed to load calls report from server.");
 
   useEffect(() => {
     let isMounted = true;
+    if(managementView)setScopeOptionsError("");
     getCallSkills({onlySkillStatistics:true,taskOrderVersionId:selectedVersion})
       .then((res) => {
-        if (!isMounted || !res?.data) return;
+        if (!isMounted) return;
+        if (!res?.data || !Array.isArray(res.taskOrders)) throw new Error("Published Task Orders are unavailable.");
         // The standalone Calls Report offers only skills present in imported
         // Skill Statistics; never merge the legacy Calls EOD/static list.
         setSkillsByCountry(res.data);
         setCountryScopes(res.countryScopes || {});
         setVersionTaskOrders(res.taskOrders || []);
+        if (managementView) setSelectedSources(current => {
+          const next = current.filter(source => res.taskOrders.some(order => order.sourceSystem === source));
+          return next.length === current.length ? current : next;
+        });
       })
-      .catch((err) => console.warn("Could not load dynamic source skills:", err?.message));
+      .catch((err) => {
+        if(!isMounted)return;
+        if(managementView){setSkillsByCountry({});setCountryScopes({});setVersionTaskOrders([]);setSelectedSources([]);setScopeOptionsError(err?.response?.data?.message||err?.message||"Could not load authorized report filters.");}
+        else console.warn("Could not load dynamic source skills:", err?.message);
+      });
 
     return () => {
       isMounted = false;
     };
-  }, [selectedVersion]);
+  }, [selectedVersion,scopeRefreshKey,managementView,dashboard.authUser?.username]);
 
-  const sourceOptions = useMemo(() => SOURCE_OPTIONS, []);
+  const sourceOptions = useMemo(() => managementView ? SOURCE_OPTIONS.filter(o=>versionTaskOrders.some(t=>t.sourceSystem===o.value)) : SOURCE_OPTIONS, [managementView,versionTaskOrders]);
 
   const taskOrderOptions = useMemo(
-    () => getTaskOrderOptions(selectedSources, versionTaskOrders),
-    [selectedSources, versionTaskOrders],
+    () => getTaskOrderOptions(effectiveSources, versionTaskOrders),
+    [effectiveSources, versionTaskOrders],
   );
 
   const countryOptions = useMemo(
@@ -141,12 +161,12 @@ export default function CallsEodPage() {
 
   const skillOptions = useMemo(
     () => getSkillOptions(
-      selectedSources,
+      effectiveSources,
       selectedCountries,
       selectedTaskOrders.length ? selectedTaskOrders : taskOrderOptions.map((option)=>option.value),
       skillsByCountry, countryScopes,
     ),
-    [selectedSources, selectedCountries, selectedTaskOrders, taskOrderOptions, skillsByCountry, countryScopes],
+    [effectiveSources, selectedCountries, selectedTaskOrders, taskOrderOptions, skillsByCountry, countryScopes],
   );
 
   useEffect(() => {
@@ -256,14 +276,14 @@ export default function CallsEodPage() {
         />
 
         <main className="sibs-scrollbar flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-2.5 pb-2.5 pt-2.5 sm:gap-3 sm:px-4 sm:pt-3 lg:px-5">
-          <TaskOrderVersionReportControls value={selectedVersion}
+          {!managementView && <TaskOrderVersionReportControls value={selectedVersion}
             onChange={(version) => { setSelectedVersion(version);setSelectedTaskOrders([]);setSelectedCountries([]);setSelectedSkills([]); }}
-            allowCompare={false} reportType="CALLS_WOW"/>
+            allowCompare={false} reportType="CALLS_WOW"/>}
           {/* Search & Filter Toolbar (Matching WOW Report Filter Design) */}
           <div className="sibs-card relative z-40 overflow-visible shadow-xs shrink-0 p-2 sm:p-2.5 bg-white">
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-2 sm:gap-2.5 items-end">
-              {/* 1. Source System */}
-              <div className="w-full">
+            <div className={`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 ${teamLeaderView ? "xl:grid-cols-6" : "xl:grid-cols-7"} gap-2 sm:gap-2.5 items-end`}>
+              {/* 1. Source System — OM and WFM only */}
+              {!teamLeaderView && <div className="w-full">
                 <MultiSelectDropdown
                   label="Source System"
                   value={selectedSources}
@@ -279,17 +299,17 @@ export default function CallsEodPage() {
                   placeholder="All Sources"
                   allOptionLabel="All Sources"
                 />
-              </div>
+              </div>}
 
               {/* 2. Task Order */}
               <div className="w-full">
                 <MultiSelectDropdown
                   label="Task Order"
                   value={selectedTaskOrders}
-                  onChange={(value) => setSelectedTaskOrders(Array.isArray(value) ? value : [])}
+                  onChange={(value) => {setSelectedTaskOrders(Array.isArray(value) ? value : []); if(managementView){setSelectedCountries([]);setSelectedSkills([]);}}}
                   options={taskOrderOptions}
-                  placeholder="All Task Orders"
-                  allOptionLabel="All Task Orders"
+                  placeholder={managementView?"All Assigned Task Orders":"All Task Orders"}
+                  allOptionLabel={managementView?"All Assigned Task Orders":"All Task Orders"}
                 />
               </div>
 
@@ -298,7 +318,7 @@ export default function CallsEodPage() {
                 <MultiSelectDropdown
                   label="Country"
                   value={selectedCountries}
-                  onChange={(val) => setSelectedCountries(Array.isArray(val) ? val : [])}
+                  onChange={(val) => {setSelectedCountries(Array.isArray(val) ? val : []); if(managementView)setSelectedSkills([]);}}
                   options={countryOptions}
                   placeholder="All Countries"
                   allOptionLabel="All Countries"
@@ -358,7 +378,7 @@ export default function CallsEodPage() {
               <div className="flex items-center gap-1.5 w-full justify-end">
                 <button
                   type="button"
-                  onClick={fetchCallsReport}
+                  onClick={()=>{if(managementView)setScopeRefreshKey(k=>k+1);fetchCallsReport();}}
                   disabled={isLoading}
                   title="Refresh data"
                   className="inline-flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#042c51] bg-[#042c51] px-3 text-xs font-bold text-white shadow-2xs transition hover:bg-[#063d70] hover:border-[#063d70] disabled:cursor-not-allowed disabled:opacity-50"
@@ -527,6 +547,7 @@ export default function CallsEodPage() {
           </div>
 
           
+          {scopeOptionsError && <p role="alert" className="rounded-lg bg-amber-50 p-2 text-xs text-amber-800">{scopeOptionsError}</p>}
           {fetchError && (
             <div className="shrink-0 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-700">
               <div className="flex items-start gap-2">

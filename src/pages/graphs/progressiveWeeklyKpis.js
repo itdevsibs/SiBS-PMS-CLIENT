@@ -1,3 +1,4 @@
+import { getWowWeek } from "../../components/common/filters/wowReportingWeeks.js";
 // Phase 1: request six full Sunday-Saturday windows, latest first.  Keeping
 // this independent of JSX lets regression tests verify ordering and merging.
 const DAY_MS = 86_400_000;
@@ -30,12 +31,8 @@ export function pickHeadcount(primary, fallback) {
   return Object.fromEntries(HEADCOUNT_FIELDS.map(key => [key, row?.[key] ?? null]));
 }
 export function weeklyBucket(window) {
-  const date = new Date(`${window.weekFrom}T00:00:00Z`);
-  const first = year => { const d = new Date(Date.UTC(year,0,1)); return d.getTime()-d.getUTCDay()*DAY_MS; };
-  let year=date.getUTCFullYear();
-  if(date.getTime()>=first(year+1)) year++;
-  const week=Math.round((date.getTime()-first(year))/(7*DAY_MS))+1;
-  return {key:`${year}-W${String(week).padStart(2,'0')}`,label:`Week ${week}`};
+  const week = getWowWeek(window.weekFrom);
+  return {key:week.key,label:`Week ${week.week}`};
 }
 export function isSourceUnavailable(data, type) {
   if(type==='headcount') return Boolean(data?.evidenceErrors?.headcount || Object.keys(data?.staffing?.sourceErrors || {}).length);

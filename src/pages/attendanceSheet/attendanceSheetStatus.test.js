@@ -16,3 +16,17 @@ test('role-specific counts override global failures, even when the scoped count 
   assert.match(warning,/leave records for 1 employee/);
   assert.doesNotMatch(warning,/attendance records|schedule records|5 employees/);
 });
+
+import { readFileSync } from 'node:fs';
+test('pending and unapproved leave have distinct clickable cards, filters and badge colors',()=>{
+  const page=readFileSync(new URL('./AttendanceSheetPage.jsx',import.meta.url),'utf8');
+  const cards=readFileSync(new URL('./AttendanceSummaryCards.jsx',import.meta.url),'utf8');
+  for(const [key,label] of [['pendingLeaveApproval','Pending Leave Approval'],['unapprovedLeave','Unapproved Leave']]){
+    assert.ok(page.includes(`value: "${key}", label: "${label}"`));
+    assert.ok(cards.includes(`key: "${key}", field: "${key}", label: "${label}"`));
+  }
+  assert.match(page,/attendanceStatus === "Absent" \|\| attendanceStatus === "Unapproved Leave"\s*\? "bg-rose-100/);
+  assert.match(page,/attendanceStatus === "Pending Leave Approval"\s*\? "bg-blue-100/);
+  assert.match(cards,/onClick=\{\(\) => toggle\(key\)\}/);
+  assert.equal(getAttendanceVerificationWarning({incomplete:false,unapprovedLeave:1}),null);
+});
