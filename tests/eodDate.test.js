@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatManilaDate, exactEodDateRange } from './eodDate.js';
+import { formatManilaDate, exactEodDateRange } from '../src/pages/eodReport/eodDate.js';
 
 test('Manila date rolls over at 16:00 UTC, not UTC midnight', () => {
   assert.equal(formatManilaDate(new Date('2026-11-30T15:59:59Z')), '2026-11-30');

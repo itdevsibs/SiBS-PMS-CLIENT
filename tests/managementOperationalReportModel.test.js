@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {OPERATIONAL_REPORT_COLUMNS,validateManagementOperationalResponse} from './managementOperationalReportModel.js';
-import {createEmployeeKpiApi} from '../../lib/axios/employeeKpiApiContract.js';
-import {formatSummaryMetric} from './employeeSummaryModel.js';
+import {OPERATIONAL_REPORT_COLUMNS,validateManagementOperationalResponse} from '../src/pages/employeeKpi/managementOperationalReportModel.js';
+import {createEmployeeKpiApi} from '../src/lib/axios/employeeKpiApiContract.js';
+import {formatSummaryMetric} from '../src/pages/employeeKpi/employeeSummaryModel.js';
 const params={date:'2026-10-15',page:1,pageSize:25};
 const fixture=kind=>({success:true,reportKind:kind,reportDate:params.date,reportMonth:'2026-10',data:{employees:[{sibsId:'1',taskOrder:'TO10',metrics:Object.fromEntries(OPERATIONAL_REPORT_COLUMNS[kind].map((c,i)=>[c.key,i===0?0:null])),reviewMetrics:[]}],pagination:{page:1,pageSize:25,total:1,totalPages:1},taskOrders:['TO10'],teamLeaderOptions:[{uid:'101',name:'Verified TL'}]}});
 test('scoped report validation preserves zero and null, rejects mismatched period, extra metrics and invalid pagination',()=>{for(const kind of Object.keys(OPERATIONAL_REPORT_COLUMNS)){const r=fixture(kind);assert.equal(validateManagementOperationalResponse(r,kind,params),r);const bad=structuredClone(r);bad.data.employees[0].metrics.secret=123;assert.throws(()=>validateManagementOperationalResponse(bad,kind,params));assert.throws(()=>validateManagementOperationalResponse({...r,reportDate:'2026-10-14'},kind,params));assert.throws(()=>validateManagementOperationalResponse(r,kind,{...params,page:2}));}assert.equal(formatSummaryMetric(0,'count'),'0');assert.equal(formatSummaryMetric(null,'count'),'—');});

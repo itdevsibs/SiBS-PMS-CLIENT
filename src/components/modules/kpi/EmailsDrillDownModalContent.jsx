@@ -1,6 +1,100 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ChevronLeft, ChevronRight, Search } from "lucide-react";
-import { getEmailsReport } from "@/lib/axios/kpis";
+import { getEmailKpis, getEmailsReport } from "@/lib/axios/kpis";
+import DailyBreakdownLineChart from "@/components/common/charts/DailyBreakdownLineChart.jsx";
+import { callCount, callRate, formatCallRate } from "./callRate.js";
+
+const EMAILS_DAILY_SERIES_CONFIG = [
+  {
+    id: "emailVolume",
+    label: "Email Volume",
+    shortLabel: "Volume",
+    color: "#0b3b68",
+    strokeWidth: 2.5,
+  },
+  {
+    id: "resolved",
+    label: "Resolved",
+    shortLabel: "Resolved",
+    color: "#2f6f9f",
+    strokeWidth: 2.25,
+  },
+  {
+    id: "resolvedWithinSla",
+    label: "Resolved Within SLA",
+    shortLabel: "Within SLA",
+    color: "#0ea5e9",
+    strokeWidth: 2,
+  },
+  {
+    id: "resolvedOutsideSla",
+    label: "Resolved Outside SLA",
+    shortLabel: "Outside SLA",
+    color: "#f59e0b",
+    strokeWidth: 2,
+    dashArray: "5 3",
+  },
+  {
+    id: "resolvedByNonSibs",
+    label: "Resolved by Non-SiBS",
+    shortLabel: "Non-SiBS",
+    color: "#e11d48",
+    strokeWidth: 2,
+    dashArray: "3 3",
+  },
+];
+
+function buildEmailsDailyChartData(rawSeries = []) {
+  if (!Array.isArray(rawSeries)) return [];
+  return rawSeries.map((item) => {
+    const emailVolume = callCount(item?.emailVolume);
+    const resolved = callCount(item?.handled ?? item?.resolved);
+    const resolvedWithinSla = callCount(item?.handledWithinSla ?? item?.resolvedWithinSla);
+
+    const rawOutsideSla = callCount(item?.resolvedOutsideSla ?? item?.handledOutsideSla);
+    const resolvedOutsideSla =
+      rawOutsideSla !== null
+        ? rawOutsideSla
+        : resolved !== null && resolvedWithinSla !== null
+        ? Math.max(0, resolved - resolvedWithinSla)
+        : null;
+
+    const rawNonSibs = callCount(item?.unresolved ?? item?.resolvedByNonSibs);
+    const resolvedByNonSibs =
+      rawNonSibs !== null
+        ? rawNonSibs
+        : emailVolume !== null && resolved !== null
+        ? Math.max(0, emailVolume - resolved)
+        : null;
+
+    return {
+      key: item?.key,
+      label: item?.label,
+      emailVolume,
+      resolved,
+      resolvedWithinSla,
+      resolvedOutsideSla,
+      resolvedByNonSibs,
+      tooltipRates: [
+        {
+          label: "ERR %",
+          valueText: formatCallRate(callRate(resolved, emailVolume)),
+          colorClass: "text-emerald-700",
+        },
+        {
+          label: "SL %",
+          valueText: formatCallRate(callRate(resolvedWithinSla, resolved)),
+          colorClass: "text-[#0b3b68]",
+        },
+        {
+          label: "Non-SiBS %",
+          valueText: formatCallRate(callRate(resolvedByNonSibs, emailVolume)),
+          colorClass: "text-rose-600",
+        },
+      ],
+    };
+  });
+}
 
 function formatNumber(value, digits = 0) {
   const num = Number(value || 0);
@@ -82,27 +176,6 @@ function resolvePeriodDateRange(item) {
   return { dateFrom: undefined, dateTo: undefined };
 }
 
-function ProgressRow({ label, valueText, pct, barColor = "bg-[#0b3b68]", subtext = null }) {
-  const clamped = Math.max(0, Math.min(100, Number(pct || 0)));
-  return (
-    <div className="space-y-0.5">
-      <div className="flex items-baseline justify-between gap-2 text-[11px]">
-        <span className="font-bold text-slate-700">{label}</span>
-        <div className="flex items-baseline gap-2">
-          {subtext ? <span className="text-[10.5px] font-medium text-slate-400">{subtext}</span> : null}
-          <span className="font-extrabold text-[#103B63] tabular-nums">{valueText}</span>
-        </div>
-      </div>
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-        <div
-          className={`h-full rounded-full transition-all duration-300 ${barColor}`}
-          style={{ width: `${clamped}%` }}
-        />
-      </div>
-    </div>
-  );
-}
-
 export default function EmailsDrillDownModalContent({
   series = [],
   selectedIndex = 0,
@@ -117,6 +190,9 @@ export default function EmailsDrillDownModalContent({
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCountry, setSelectedCountry] = useState("");
   const [reportView, setReportView] = useState("report1");
+  const [dailySeries, setDailySeries] = useState([]);
+  const [isDailyLoading, setIsDailyLoading] = useState(false);
+  const [dailyError, setDailyError] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
   const tableContainerRef = useRef(null);
@@ -246,6 +322,63 @@ export default function EmailsDrillDownModalContent({
       outsideSlaPct,
     };
   }, [filteredRows]);
+
+  const hasActiveItem = Boolean(activeItem);
+  const hasSearchFilter = Boolean(searchQuery.trim());
+  const canFetchDaily = !standalone && reportView === "report2" && hasActiveItem && Boolean(dateFrom && dateTo);
+  const isDailyEmptyByFilter = hasSearchFilter && !isLoading && filteredRows.length === 0;
+  const dailyFilterNote = hasSearchFilter ? "Trend scoped to country/period" : null;
+
+  useEffect(() => {
+    if (!canFetchDaily || isDailyEmptyByFilter) return undefined;
+
+    let isCancelled = false;
+
+    async function fetchDailyBreakdown() {
+      setIsDailyLoading(true);
+      setDailyError(null);
+
+      try {
+        const params = {
+          period: "custom",
+          from: dateFrom,
+          to: dateTo,
+          taskOrder: filters?.taskOrder || undefined,
+          country: selectedCountry || filters?.country || undefined,
+          taskOrderVersionId: filters?.taskOrderVersionId || "current",
+        };
+        const res = await getEmailKpis(params);
+        if (isCancelled) return;
+        const payload = res?.data?.data || res?.data || res;
+        const nextSeries = Array.isArray(payload?.series) ? payload.series : [];
+        setDailySeries(nextSeries);
+      } catch (err) {
+        if (isCancelled) return;
+        setDailySeries([]);
+        setDailyError(
+          err?.response?.data?.message || err?.message || "Failed to load daily email breakdown.",
+        );
+      } finally {
+        if (!isCancelled) setIsDailyLoading(false);
+      }
+    }
+
+    void fetchDailyBreakdown();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [
+    canFetchDaily,
+    isDailyEmptyByFilter,
+    activeItem?.key,
+    dateFrom,
+    dateTo,
+    selectedCountry,
+    filters?.taskOrder,
+    filters?.country,
+    filters?.taskOrderVersionId,
+  ]);
 
   const eodNoData = standalone && filteredRows.length === 0;
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
@@ -406,7 +539,7 @@ export default function EmailsDrillDownModalContent({
 
         <div className="rounded border border-slate-200 bg-white px-3 py-2 shadow-2xs">
           <div className="flex items-center justify-between gap-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
-            <span>Unresolved</span>
+            <span>Resolved by Non-SiBS</span>
             {!isLoading && !eodNoData ? (
               <span className="text-[10px] font-bold text-rose-600">
                 {summary.unresolvedPct.toFixed(2)}%
@@ -454,178 +587,75 @@ export default function EmailsDrillDownModalContent({
 
           return (
             <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden">
-              <div className="shrink-0 grid grid-cols-1 lg:grid-cols-2 gap-2.5">
-                <div className="rounded border border-slate-200 bg-white px-4 py-2.5 shadow-2xs flex flex-col justify-between gap-2">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
-                    <h3 className="m-0 text-[11px] font-black uppercase tracking-wider text-[#103B63]">
-                      Email Resolution Funnel
-                    </h3>
-                    <span className="text-[10.5px] font-semibold text-slate-400">
-                      {activeItem?.label}
+              <DailyBreakdownLineChart
+                title="Daily Email Volume Breakdown"
+                data={canFetchDaily && !isDailyEmptyByFilter ? buildEmailsDailyChartData(dailySeries) : []}
+                seriesConfig={EMAILS_DAILY_SERIES_CONFIG}
+                isLoading={canFetchDaily && !isDailyEmptyByFilter ? isDailyLoading : false}
+                error={canFetchDaily && !isDailyEmptyByFilter ? dailyError : null}
+                emptyMessage="No per-day email breakdown records available for this period."
+                periodLabel={activeItem?.label || ""}
+                dateFrom={dateFrom}
+                dateTo={dateTo}
+                filterNote={canFetchDaily && !isDailyEmptyByFilter ? dailyFilterNote : null}
+              />
+
+              {/* Compact Target & SLA Performance Strip */}
+              <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-2">
+                <div className="rounded border border-slate-200 bg-white px-3 py-2 shadow-2xs">
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+                    SL Variance vs Target
+                  </div>
+                  <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                    <span className={`text-sm font-black tabular-nums ${slMet ? "text-emerald-700" : "text-amber-700"}`}>
+                      {slVariance >= 0 ? `+${slVariance.toFixed(2)}%` : `${slVariance.toFixed(2)}%`}
+                    </span>
+                    <span className="text-[10px] text-slate-400 truncate">
+                      {formatPercent(summary.serviceLevelPct)} vs {targetSlPct}%
                     </span>
                   </div>
-
-                  <div className="space-y-1.5">
-                    <ProgressRow
-                      label="Total Email Volume"
-                      valueText={formatNumber(summary.emailVolume)}
-                      pct={summary.emailVolume > 0 ? 100 : 0}
-                      barColor="bg-[#0b3b68]"
-                    />
-                    <ProgressRow
-                      label="Resolved Emails"
-                      valueText={formatNumber(summary.resolved)}
-                      subtext={formatPercent(summary.errPct)}
-                      pct={summary.errPct}
-                      barColor="bg-[#2f6f9f]"
-                    />
-                    <ProgressRow
-                      label="Resolved Within SLA"
-                      valueText={formatNumber(summary.resolvedWithinSla)}
-                      subtext={`${formatPercent(summary.serviceLevelPct)} of resolved`}
-                      pct={summary.emailVolume > 0 ? (summary.resolvedWithinSla / summary.emailVolume) * 100 : 0}
-                      barColor="bg-[#4c9aca]"
-                    />
-                    <ProgressRow
-                      label="Resolved Outside SLA"
-                      valueText={formatNumber(summary.resolvedOutsideSla)}
-                      subtext={`${formatPercent(summary.outsideSlaPct)} of resolved`}
-                      pct={summary.emailVolume > 0 ? (summary.resolvedOutsideSla / summary.emailVolume) * 100 : 0}
-                      barColor="bg-amber-400"
-                    />
-                    <ProgressRow
-                      label="Unresolved / Pending"
-                      valueText={formatNumber(summary.unresolved)}
-                      subtext={formatPercent(summary.unresolvedPct)}
-                      pct={summary.unresolvedPct}
-                      barColor="bg-rose-400"
-                    />
-                  </div>
                 </div>
 
-                <div className="rounded border border-slate-200 bg-white px-4 py-2.5 shadow-2xs flex flex-col justify-between gap-2">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
-                    <h3 className="m-0 text-[11px] font-black uppercase tracking-wider text-[#103B63]">
-                      Target &amp; SLA Performance
-                    </h3>
-                    <span className="text-[10.5px] font-semibold text-slate-400">
-                      Variance vs Benchmark
+                <div className="rounded border border-slate-200 bg-white px-3 py-2 shadow-2xs">
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+                    ERR Variance vs Target
+                  </div>
+                  <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                    <span className={`text-sm font-black tabular-nums ${errMet ? "text-emerald-700" : "text-amber-700"}`}>
+                      {errVariance >= 0 ? `+${errVariance.toFixed(2)}%` : `${errVariance.toFixed(2)}%`}
+                    </span>
+                    <span className="text-[10px] text-slate-400 truncate">
+                      {formatPercent(summary.errPct)} vs {targetErrPct}%
                     </span>
                   </div>
+                </div>
 
-                  <div className="grid flex-1 grid-cols-2 gap-2">
-                    <div className="rounded bg-slate-50 px-2.5 py-2 border border-slate-100">
-                      <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
-                        SL Variance vs Target
-                      </div>
-                      <div className={`mt-0.5 text-sm font-black tabular-nums ${slMet ? "text-emerald-700" : "text-amber-700"}`}>
-                        {slVariance >= 0 ? `+${slVariance.toFixed(2)}%` : `${slVariance.toFixed(2)}%`}
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        Actual {formatPercent(summary.serviceLevelPct)} vs {targetSlPct}%
-                      </div>
-                    </div>
-
-                    <div className="rounded bg-slate-50 px-2.5 py-2 border border-slate-100">
-                      <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
-                        ERR Variance vs Target
-                      </div>
-                      <div className={`mt-0.5 text-sm font-black tabular-nums ${errMet ? "text-emerald-700" : "text-amber-700"}`}>
-                        {errVariance >= 0 ? `+${errVariance.toFixed(2)}%` : `${errVariance.toFixed(2)}%`}
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        Actual {formatPercent(summary.errPct)} vs {targetErrPct}%
-                      </div>
-                    </div>
-
-                    <div className="rounded bg-slate-50 px-2.5 py-2 border border-slate-100">
-                      <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
-                        SLA Miss Rate
-                      </div>
-                      <div className="mt-0.5 text-sm font-black text-[#103B63] tabular-nums">
-                        {formatPercent(summary.outsideSlaPct)}
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        {formatNumber(summary.resolvedOutsideSla)} resolved outside SLA
-                      </div>
-                    </div>
-
-                    <div className="rounded bg-slate-50 px-2.5 py-2 border border-slate-100">
-                      <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
-                        Backlog / Unresolved Rate
-                      </div>
-                      <div className="mt-0.5 text-sm font-black text-[#103B63] tabular-nums">
-                        {formatPercent(summary.unresolvedPct)}
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        {formatNumber(summary.unresolved)} cases remaining
-                      </div>
-                    </div>
+                <div className="rounded border border-slate-200 bg-white px-3 py-2 shadow-2xs">
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+                    SLA Miss Rate
+                  </div>
+                  <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                    <span className="text-sm font-black text-[#103B63] tabular-nums">
+                      {formatPercent(summary.outsideSlaPct)}
+                    </span>
+                    <span className="text-[10px] text-slate-400 truncate">
+                      {formatNumber(summary.resolvedOutsideSla)} outside SLA
+                    </span>
                   </div>
                 </div>
-              </div>
 
-              <div className="flex-1 min-h-0 flex flex-col rounded border border-slate-200 bg-white shadow-2xs overflow-hidden">
-                <div className="shrink-0 flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-1.5">
-                  <h3 className="m-0 text-[11px] font-black uppercase tracking-wider text-[#103B63]">
-                    Detailed Metrics
-                  </h3>
-                  <span className="text-[10.5px] font-semibold text-slate-500">
-                    Complete email performance summary
-                  </span>
-                </div>
-
-                <div className="flex-1 min-h-0 overflow-hidden">
-                  <table className="h-full w-full border-collapse text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50/70 text-[9.5px] font-extrabold uppercase tracking-wider text-slate-500">
-                        <th className="px-3.5 py-1.5">Metric</th>
-                        <th className="px-3 py-1.5 text-right">Value</th>
-                        <th className="px-3 py-1.5 text-right">Share / Benchmark</th>
-                        <th className="px-3.5 py-1.5 text-right">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      <tr>
-                        <td className="px-3.5 py-1 font-semibold text-slate-700">Total Email Volume</td>
-                        <td className="px-3 py-1 text-right font-bold text-[#103B63] tabular-nums">{formatNumber(summary.emailVolume)}</td>
-                        <td className="px-3 py-1 text-right text-slate-500 tabular-nums">100% of volume</td>
-                        <td className="px-3.5 py-1 text-right text-slate-400">--</td>
-                      </tr>
-                      <tr>
-                        <td className="px-3.5 py-1 font-semibold text-slate-700">Resolved Emails</td>
-                        <td className="px-3 py-1 text-right font-bold text-[#103B63] tabular-nums">{formatNumber(summary.resolved)}</td>
-                        <td className="px-3 py-1 text-right text-slate-500 tabular-nums">{formatPercent(summary.errPct)} response rate</td>
-                        <td className="px-3.5 py-1 text-right">
-                          <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${errMet ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
-                            {errMet ? "Target Met" : "Below Target"}
-                          </span>
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="px-3.5 py-1 font-semibold text-slate-700">Resolved Within SLA</td>
-                        <td className="px-3 py-1 text-right font-bold text-[#103B63] tabular-nums">{formatNumber(summary.resolvedWithinSla)}</td>
-                        <td className="px-3 py-1 text-right text-slate-500 tabular-nums">{formatPercent(summary.serviceLevelPct)} vs {targetSlPct}% target</td>
-                        <td className="px-3.5 py-1 text-right">
-                          <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${slMet ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
-                            {slMet ? "Target Met" : "Below Target"}
-                          </span>
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="px-3.5 py-1 font-semibold text-slate-700">Resolved Outside SLA</td>
-                        <td className="px-3 py-1 text-right font-bold text-[#103B63] tabular-nums">{formatNumber(summary.resolvedOutsideSla)}</td>
-                        <td className="px-3 py-1 text-right text-slate-500 tabular-nums">{formatPercent(summary.outsideSlaPct)} of resolved</td>
-                        <td className="px-3.5 py-1 text-right text-slate-400">--</td>
-                      </tr>
-                      <tr>
-                        <td className="px-3.5 py-1 font-semibold text-slate-700">Unresolved / Pending</td>
-                        <td className="px-3 py-1 text-right font-bold text-[#103B63] tabular-nums">{formatNumber(summary.unresolved)}</td>
-                        <td className="px-3 py-1 text-right text-slate-500 tabular-nums">{formatPercent(summary.unresolvedPct)} of volume</td>
-                        <td className="px-3.5 py-1 text-right text-slate-400">--</td>
-                      </tr>
-                    </tbody>
-                  </table>
+                <div className="rounded border border-slate-200 bg-white px-3 py-2 shadow-2xs">
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+                    Resolved by Non-SiBS Rate
+                  </div>
+                  <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                    <span className="text-sm font-black text-[#103B63] tabular-nums">
+                      {formatPercent(summary.unresolvedPct)}
+                    </span>
+                    <span className="text-[10px] text-slate-400 truncate">
+                      {formatNumber(summary.unresolved)} resolved by Non-SiBS
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -659,7 +689,7 @@ export default function EmailsDrillDownModalContent({
                       Resolved
                     </th>
                     <th className="px-2.5 py-2 text-right text-[10px] font-extrabold uppercase tracking-wider leading-tight text-white">
-                      Unresolved
+                      Resolved by Non-SiBS
                     </th>
                     <th className="px-2.5 py-2 text-right text-[10px] font-extrabold uppercase tracking-wider leading-tight text-white">
                       Resolved w/ SLA

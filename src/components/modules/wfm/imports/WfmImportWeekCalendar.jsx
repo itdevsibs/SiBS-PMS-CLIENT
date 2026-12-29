@@ -1,6 +1,15 @@
 import { useMemo, useEffect, useRef } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, FileCheck2, AlertCircle } from "lucide-react";
-import { manilaDateKey } from "./WfmImportCalendar";
+import { AlertCircle, CalendarDays, ChevronLeft, ChevronRight, FileCheck2 } from "lucide-react";
+import WfmCalendarUploadItem from "./WfmCalendarUploadItem";
+import {
+  WEEK_SLOT_MAX_VISIBLE,
+  formatHourLabel,
+  getManilaNowParts,
+  getManilaTodayKey,
+  getWeekDateKeys,
+  groupBatchesForHourlyGrid,
+  partitionSlotOverflow,
+} from "@/lib/wfm-import-calendar-time";
 
 const WEEKDAYS = [
   { short: "SUN", full: "Sunday" },
@@ -12,121 +21,104 @@ const WEEKDAYS = [
   { short: "SAT", full: "Saturday" },
 ];
 
-const HOURS = Array.from({ length: 24 }, (_, i) => i); // 0 to 23
-
-function formatHourLabel(hour) {
-  if (hour === 0) return "12 AM";
-  if (hour < 12) return `${hour} AM`;
-  if (hour === 12) return "12 PM";
-  return `${hour - 12} PM`;
-}
-
-// Helper to get week start (Sunday) for a given date
-function getSundayOfWeek(date) {
-  const d = new Date(date);
-  const day = d.getDay();
-  const diff = d.getDate() - day;
-  return new Date(d.setDate(diff));
-}
-
-function addDays(date, days) {
-  const result = new Date(date);
-  result.setDate(result.getDate() + days);
-  return result;
-}
-
-function formatDateISO(date) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
+const HOURS = Array.from({ length: 24 }, (_, i) => i);
 
 export default function WfmImportWeekCalendar({
   selectedDay,
   onSelectDay,
+  onSelectBatch,
   days = [],
+  batches = [],
+  totalsByDate = null,
+  truncated = false,
   loading = false,
   error = "",
   onNavigateWeek,
   currentWeekStart, // "YYYY-MM-DD"
 }) {
-  const scrollContainerRef = useRef(null);
+  const hourRowRefs = useRef({});
+  const todayStr = useMemo(() => getManilaTodayKey(), []);
 
-  const todayStr = useMemo(() => manilaDateKey(), []);
+  // Pure UTC Sun–Sat week dates (supports cross-month boundaries without local TZ shifts)
+  const weekDateKeys = useMemo(
+    () => getWeekDateKeys(currentWeekStart || todayStr),
+    [currentWeekStart, todayStr],
+  );
 
-  // Determine current week dates (Sunday - Saturday)
-  const weekDates = useMemo(() => {
-    const baseDate = currentWeekStart
-      ? new Date(`${currentWeekStart}T12:00:00Z`)
-      : new Date();
-    const sunday = getSundayOfWeek(baseDate);
+  const weekDates = useMemo(
+    () =>
+      weekDateKeys.map((iso, i) => {
+        const [year, monthNum, dayNum] = iso.split("-").map(Number);
+        return {
+          iso,
+          dayNum,
+          monthNum,
+          year,
+          dayOfWeek: WEEKDAYS[i],
+          isToday: iso === todayStr,
+        };
+      }),
+    [weekDateKeys, todayStr],
+  );
 
-    return Array.from({ length: 7 }, (_, i) => {
-      const dayDate = addDays(sunday, i);
-      const iso = formatDateISO(dayDate);
-      return {
-        iso,
-        dayNum: dayDate.getDate(),
-        monthNum: dayDate.getMonth() + 1,
-        year: dayDate.getFullYear(),
-        dayOfWeek: WEEKDAYS[i],
-        isToday: iso === todayStr,
-      };
-    });
-  }, [currentWeekStart, todayStr]);
+  const legacyCounts = useMemo(() => new Map(days.map((day) => [day.date, day])), [days]);
 
-  const counts = useMemo(() => new Map(days.map((day) => [day.date, day])), [days]);
+  const grouped = useMemo(
+    () => groupBatchesForHourlyGrid(batches, weekDateKeys),
+    [batches, weekDateKeys],
+  );
 
-  // Current time in Manila (UTC+8) for the red line indicator
-  const manilaNow = useMemo(() => {
-    const now = new Date();
-    // format in UTC+8
-    const manilaString = now.toLocaleString("en-US", { timeZone: "Asia/Manila" });
-    const manilaDate = new Date(manilaString);
-    const hours = manilaDate.getHours();
-    const minutes = manilaDate.getMinutes();
-    const totalMinutes = hours * 60 + minutes;
-    const topPosition = (totalMinutes / 60) * 56; // 56px per hour row
-    return {
-      hours,
-      minutes,
-      topPosition,
-      isCurrentWeek: weekDates.some((w) => w.iso === todayStr),
-      dayIndex: weekDates.findIndex((w) => w.iso === todayStr),
-    };
-  }, [weekDates, todayStr]);
-
-  // Always start at 12:00 AM (top) when toggled
-  useEffect(() => {
-    if (scrollContainerRef.current) {
-      scrollContainerRef.current.scrollTop = 0;
+  const getDayTotal = (iso) => {
+    if (totalsByDate && Object.hasOwn(totalsByDate, iso)) {
+      return Number(totalsByDate[iso]) || 0;
     }
-  }, []);
+    return grouped.totalsByDate[iso] ?? legacyCounts.get(iso)?.batchCount ?? 0;
+  };
+
+  const manilaNow = useMemo(() => {
+    const parts = getManilaNowParts();
+    return {
+      ...parts,
+      isCurrentWeek: weekDateKeys.includes(todayStr),
+    };
+  }, [weekDateKeys, todayStr]);
+
+  // Auto-scroll via row ref to the hour before the earliest upload across the week
+  useEffect(() => {
+    if (loading) return;
+    const targetHour =
+      grouped.earliestHourOverall !== null && grouped.earliestHourOverall !== undefined
+        ? Math.max(0, grouped.earliestHourOverall - 1)
+        : manilaNow.isCurrentWeek
+        ? Math.max(0, manilaNow.hour - 1)
+        : 0;
+    const rowEl = hourRowRefs.current[targetHour];
+    if (rowEl && typeof rowEl.scrollIntoView === "function") {
+      rowEl.scrollIntoView({ block: "start" });
+    }
+  }, [weekDateKeys, grouped.earliestHourOverall, manilaNow.isCurrentWeek, manilaNow.hour, loading]);
 
   const weekTitle = useMemo(() => {
     if (weekDates.length === 0) return "";
     const first = weekDates[0];
     const last = weekDates[6];
-    const firstMonth = new Intl.DateTimeFormat("en-US", { month: "short" }).format(
+    const firstMonth = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" }).format(
       new Date(`${first.iso}T12:00:00Z`),
     );
-    const lastMonth = new Intl.DateTimeFormat("en-US", { month: "short" }).format(
+    const lastMonth = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" }).format(
       new Date(`${last.iso}T12:00:00Z`),
     );
 
+    if (first.year !== last.year) {
+      return `${firstMonth} ${first.dayNum}, ${first.year} – ${lastMonth} ${last.dayNum}, ${last.year}`;
+    }
     if (firstMonth === lastMonth) {
       return `${firstMonth} ${first.dayNum} – ${last.dayNum}, ${first.year}`;
     }
     return `${firstMonth} ${first.dayNum} – ${lastMonth} ${last.dayNum}, ${last.year}`;
   }, [weekDates]);
 
-  const weekBatchCount = useMemo(() => {
-    return weekDates.reduce((sum, w) => {
-      const data = counts.get(w.iso);
-      return sum + (data?.batchCount || 0);
-    }, 0);
-  }, [weekDates, counts]);
+  const weekBatchCount = weekDateKeys.reduce((sum, iso) => sum + getDayTotal(iso), 0);
 
   return (
     <div className="mt-3 flex-1 flex flex-col min-h-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
@@ -141,8 +133,18 @@ export default function WfmImportWeekCalendar({
               {weekTitle}
             </h3>
             <span className="inline-flex items-center rounded-full bg-slate-100 border border-slate-200/80 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
-              {loading ? "Loading…" : `${weekBatchCount.toLocaleString()} files imported this week`}
+              {loading
+                ? "Loading…"
+                : `${weekBatchCount.toLocaleString()} ${
+                    weekBatchCount === 1 ? "file imported this week" : "files imported this week"
+                  }`}
             </span>
+            {truncated && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
+                <AlertCircle className="h-3 w-3" />
+                Showing first 1,000 uploads
+              </span>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-1.5">
@@ -180,99 +182,139 @@ export default function WfmImportWeekCalendar({
         </p>
       ) : null}
 
-      {/* Week Header: 7 Days columns with Timezone column on left */}
-      <div className="grid grid-cols-[60px_repeat(7,1fr)] border-b border-slate-200 bg-white shrink-0 shadow-2xs">
-        {/* Timezone label cell */}
-        <div className="flex items-center justify-center border-r border-slate-200/70 p-2 text-[10px] font-bold text-slate-400">
-          GMT+8
-        </div>
-
-        {/* 7 Day Headers */}
-        {weekDates.map((day) => {
-          const isSelected = day.iso === selectedDay;
-          const dayData = counts.get(day.iso);
-          return (
-            <div
-              key={day.iso}
-              onClick={() => onSelectDay(day.iso, dayData)}
-              className={`flex flex-col items-center justify-center py-2 px-1 text-center cursor-pointer transition-colors border-r border-slate-200/70 last:border-r-0 hover:bg-sky-50/40 ${
-                isSelected ? "bg-sky-50/50" : ""
-              }`}
-            >
-              <span className={`text-[11px] font-bold uppercase tracking-wider ${
-                day.isToday ? "text-[#0556bf]" : "text-slate-500"
-              }`}>
-                {day.dayOfWeek.short}
-              </span>
-              <span
-                className={`mt-1 flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold transition-all ${
-                  day.isToday
-                    ? "bg-[#0556bf] text-white shadow-sm ring-2 ring-[#0556bf]/20"
-                    : isSelected
-                    ? "bg-slate-200 text-slate-800"
-                    : "text-slate-800"
-                }`}
-              >
-                {day.dayNum}
-              </span>
-
-              {/* Day file indicator badge if files exist */}
-              {dayData?.batchCount > 0 && (
-                <span className="mt-1 inline-flex items-center gap-1 rounded bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700 leading-none">
-                  <FileCheck2 className="h-2.5 w-2.5 shrink-0 text-emerald-600" />
-                  <span>{dayData.batchCount}</span>
-                </span>
-              )}
+      {/* Scrollable Container keeping Header & 24 Flexible Hour Rows aligned */}
+      <div className="relative flex-1 min-h-[300px] max-h-[calc(100vh-300px)] overflow-auto bg-white">
+        <div className="min-w-[780px]">
+          {/* Sticky Week Header */}
+          <div className="sticky top-0 z-30 grid grid-cols-[60px_repeat(7,minmax(0,1fr))] border-b border-slate-200 bg-white shadow-2xs">
+            <div className="flex items-center justify-center border-r border-slate-200/70 p-2 text-[10px] font-bold text-slate-400">
+              GMT+8
             </div>
-          );
-        })}
-      </div>
 
-      {/* Scrollable Hourly Time Grid */}
-      <div
-        ref={scrollContainerRef}
-        className="relative flex-1 min-h-[300px] max-h-[calc(100vh-320px)] overflow-y-scroll bg-white"
-        style={{ scrollBehavior: "smooth" }}
-      >
-        <div className="relative min-w-[700px]">
-          {/* Real-time Indicator Line across the current day column */}
-          {manilaNow.isCurrentWeek && manilaNow.dayIndex >= 0 && (
-            <div
-              className="pointer-events-none absolute z-20 flex items-center"
-              style={{
-                top: `${manilaNow.topPosition}px`,
-                left: `calc(60px + (${manilaNow.dayIndex} * (100% - 60px) / 7))`,
-                width: `calc((100% - 60px) / 7)`,
-              }}
-            >
-              <div className="h-2.5 w-2.5 -translate-x-1.5 rounded-full bg-rose-500 ring-2 ring-white shadow-xs" />
-              <div className="h-[2px] flex-1 bg-rose-500 shadow-2xs" />
-            </div>
-          )}
+            {weekDates.map((day) => {
+              const isSelected = day.iso === selectedDay;
+              const dayTotal = getDayTotal(day.iso);
+              const untimedCount = (grouped.untimedByDate[day.iso] || []).length;
+              return (
+                <div
+                  key={day.iso}
+                  onClick={() => onSelectDay(day.iso, { batchCount: dayTotal }, null)}
+                  className={`flex min-w-0 flex-col items-center justify-center py-2 px-1 text-center cursor-pointer transition-colors border-r border-slate-200/70 last:border-r-0 hover:bg-sky-50/40 ${
+                    isSelected ? "bg-sky-50/50" : ""
+                  }`}
+                >
+                  <span
+                    className={`text-[11px] font-bold uppercase tracking-wider ${
+                      day.isToday ? "text-[#0556bf]" : "text-slate-500"
+                    }`}
+                  >
+                    {day.dayOfWeek.short}
+                  </span>
+                  <span
+                    className={`mt-1 flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold transition-all ${
+                      day.isToday
+                        ? "bg-[#0556bf] text-white shadow-sm ring-2 ring-[#0556bf]/20"
+                        : isSelected
+                        ? "bg-slate-200 text-slate-800"
+                        : "text-slate-800"
+                    }`}
+                  >
+                    {day.dayNum}
+                  </span>
 
-          {/* 24 Hour Rows */}
+                  {dayTotal > 0 && (
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onSelectDay(day.iso, { batchCount: dayTotal }, null);
+                      }}
+                      className="mt-1 inline-flex items-center gap-1 rounded bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-700 leading-none hover:bg-emerald-100/80 transition cursor-pointer"
+                    >
+                      <FileCheck2 className="h-2.5 w-2.5 shrink-0 text-emerald-600" />
+                      <span>{dayTotal.toLocaleString()}</span>
+                    </button>
+                  )}
+
+                  {untimedCount > 0 && (
+                    <span className="mt-0.5 text-[9px] font-medium text-slate-400">
+                      {untimedCount} untimed
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* 24 Flexible Shared-Grid Hour Rows */}
           {HOURS.map((hour) => (
             <div
               key={hour}
-              className="grid grid-cols-[60px_repeat(7,1fr)] h-14 border-b border-slate-100 group hover:bg-slate-50/30 transition-colors"
+              ref={(el) => {
+                hourRowRefs.current[hour] = el;
+              }}
+              className="grid grid-cols-[60px_repeat(7,minmax(0,1fr))] min-h-14 border-b border-slate-100 group hover:bg-slate-50/30 transition-colors"
             >
               {/* Hour Label */}
-              <div className="relative flex items-start justify-end pr-3 pt-1 text-[11px] font-medium text-slate-400 select-none border-r border-slate-200/70">
+              <div className="relative flex items-start justify-end pr-3 pt-1.5 text-[11px] font-medium text-slate-400 select-none border-r border-slate-200/70">
                 {formatHourLabel(hour)}
               </div>
 
               {/* 7 Columns for this hour */}
               {weekDates.map((day) => {
                 const isSelected = day.iso === selectedDay;
-                const dayData = counts.get(day.iso);
+                const dayTotal = getDayTotal(day.iso);
+                const slotBatches = grouped.slotsByDate[day.iso]?.[hour] || [];
+                const { visible, overflowCount } = partitionSlotOverflow(
+                  slotBatches,
+                  WEEK_SLOT_MAX_VISIBLE,
+                );
+                const showNowLine = day.isToday && manilaNow.hour === hour;
+
                 return (
                   <div
                     key={`${day.iso}-${hour}`}
-                    onClick={() => onSelectDay(day.iso, dayData)}
-                    className={`relative border-r border-slate-200/50 last:border-r-0 cursor-pointer transition-colors ${
+                    onClick={() => onSelectDay(day.iso, { batchCount: dayTotal }, null)}
+                    className={`relative min-w-0 p-1 border-r border-slate-200/50 last:border-r-0 cursor-pointer transition-colors ${
                       isSelected ? "bg-sky-50/20" : ""
                     } hover:bg-sky-50/50`}
-                  />
+                  >
+                    {showNowLine && (
+                      <div
+                        className="pointer-events-none absolute inset-x-0 z-20 flex items-center"
+                        style={{ top: `${(manilaNow.minute / 60) * 100}%` }}
+                      >
+                        <div className="h-2 w-2 -translate-x-1 rounded-full bg-rose-500 ring-2 ring-white shadow-xs" />
+                        <div className="h-[2px] flex-1 bg-rose-500 shadow-2xs" />
+                      </div>
+                    )}
+
+                    {visible.length > 0 && (
+                      <div className="relative z-10 flex flex-col gap-1 min-w-0">
+                        {visible.map((batch) => (
+                          <WfmCalendarUploadItem
+                            key={batch.id || batch.batchId}
+                            batch={batch}
+                            variant="week"
+                            onSelectBatch={onSelectBatch}
+                          />
+                        ))}
+
+                        {overflowCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onSelectDay(day.iso, { batchCount: dayTotal }, hour);
+                            }}
+                            className="w-full truncate rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-left text-[9.5px] font-bold text-[#0b3b68] hover:bg-sky-100 transition cursor-pointer"
+                          >
+                            +{overflowCount} more
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -282,10 +324,9 @@ export default function WfmImportWeekCalendar({
 
       {/* Footer info */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-[10.5px] text-slate-500 sm:px-4 shrink-0 border-t border-slate-100 bg-white">
-        <span>Click on any day column or time slot to view imported batches for that day.</span>
-        <span>Dates and current time indicator use Philippine time (UTC+8).</span>
+        <span>Click a file chip for batch details, +N more for that hour, or an empty slot for all uploads that day.</span>
+        <span>Upload times and current time indicator use Philippine time (UTC+8).</span>
       </div>
     </div>
   );
 }
-

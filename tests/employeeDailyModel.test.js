@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {manilaDate,dailyParams,shiftDay,assertReportPeriod,assertDailyScore,availablePointsLabel,assertDailyCounts,validateHistoryResponse,hasNegativeShiftWarning} from './employeeDailyModel.js';
+import {manilaDate,dailyParams,shiftDay,assertReportPeriod,assertDailyScore,availablePointsLabel,assertDailyCounts,validateHistoryResponse,hasNegativeShiftWarning} from '../src/pages/employeeKpi/employeeDailyModel.js';
 const month='2026-10',date='2026-10-05';
 const envelope={success:true,period:{month},reportMode:'DAILY',reportDate:date,reportWindow:{month,from:date,last:date,end:'2026-10-06'},officialPublicationAllowed:false};
 const components=Object.fromEntries(['quality','documentedAht','efficiency','attendance','tardiness'].map((k,i)=>[k,{points:i===0?null:[25,15,20,20,20][i],maxPoints:[25,15,20,20,20][i]}]));

@@ -1,7 +1,7 @@
 import { recordAuditLog } from "@/lib/audit-logger";
 // WFM page for uploading and managing raw data files.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import AdminSidebar from "@/components/common/layout/AdminSidebar";
 import AppHeader from "@/components/common/layout/AppHeader";
@@ -41,6 +41,8 @@ import {
 } from "@/lib/wfm-import-utils";
 
 function WfmImportDataPage() {
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const dashboard = useDashboardPage();
   const userName = dashboard.userName || getAuthDisplayName(dashboard.authUser);
@@ -72,6 +74,12 @@ function WfmImportDataPage() {
   const [isRejectedModalOpen, setIsRejectedModalOpen] = useState(false);
   const [isDuplicatesModalOpen, setIsDuplicatesModalOpen] = useState(false);
   const [rawDataSearch, setRawDataSearch] = useState("");
+  const initialReportLevel =
+    location.state?.level ||
+    location.state?.reportType ||
+    searchParams.get("level") ||
+    searchParams.get("reportType") ||
+    "";
   const [uploadedDataSearch, setUploadedDataSearch] = useState("");
   const [selectedAccount, setSelectedAccount] = useState("US VISA");
   const [publishedTaskOrders, setPublishedTaskOrders] = useState([]);
@@ -104,8 +112,12 @@ function WfmImportDataPage() {
   const [pendingTaskOrderUpload, setPendingTaskOrderUpload] = useState(null);
   const [selectedTaskOrderId, setSelectedTaskOrderId] = useState("");
   const [pendingReviewUpload, setPendingReviewUpload] = useState(null);
-  const [reportDateFrom, setReportDateFrom] = useState("");
-  const [reportDateTo, setReportDateTo] = useState("");
+  const [reportDateFrom, setReportDateFrom] = useState(
+    () => location.state?.reportDate || searchParams.get("reportDate") || "",
+  );
+  const [reportDateTo, setReportDateTo] = useState(
+    () => location.state?.reportDate || searchParams.get("reportDate") || "",
+  );
   const [importNote, setImportNote] = useState("");
 
   const filteredRawDataCards = useMemo(() => {
@@ -639,10 +651,12 @@ function WfmImportDataPage() {
             />
           ) : (
             <WfmImportTwoColumnWorkspace
+              key={initialReportLevel || "default"}
               maxFileSizeMb={maxUsVisaFileSizeMb}
               groupedCards={groupedRawDataCards}
               uploadsByCard={uploadsByCard}
               isUploading={isUploading}
+              initialLevel={initialReportLevel}
               onFileSelect={handleCardFileSelect}
               onOpenCard={handleOpenCard}
               onOpenBatchDetails={handleOpenBatchDetails}

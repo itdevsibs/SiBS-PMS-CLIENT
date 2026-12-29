@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createEmployeeKpiApi} from '../../lib/axios/employeeKpiApiContract.js';
-import {SUMMARY_GROUPS} from './employeeSummaryModel.js';
-import {KPI_COMPONENTS} from './employeeKpiModel.js';
-import {validateBreakdownResponse,snapshotRelation,breakdownError,safeIssue,metricLabel,metricValue,operationalSections,currentScoringConfiguration,operationalSummaryDashboard} from './employeeCalculationBreakdownModel.js';
+import {createEmployeeKpiApi} from '../src/lib/axios/employeeKpiApiContract.js';
+import {SUMMARY_GROUPS} from '../src/pages/employeeKpi/employeeSummaryModel.js';
+import {KPI_COMPONENTS} from '../src/pages/employeeKpi/employeeKpiModel.js';
+import {validateBreakdownResponse,snapshotRelation,breakdownError,safeIssue,metricLabel,metricValue,operationalSections,currentScoringConfiguration,operationalSummaryDashboard} from '../src/pages/employeeKpi/employeeCalculationBreakdownModel.js';
 const selection={sibsId:'4768',month:'2026-10',calculatedAt:'2026-12-03T01:00:00.000Z'};
 const weights={quality:25,documentedAht:15,efficiency:20,attendance:20,tardiness:20};
 const targets={qualityRatio:.85,documentedAhtSeconds:360,efficiencyRatio:.85,attendanceRatio:.97};

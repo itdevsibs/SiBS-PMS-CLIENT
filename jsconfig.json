@@ -5,5 +5,5 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src"]
+  "include": ["src", "tests/skillCategorySelection.test.js", "tests/wowReportingWeeks.test.js", "tests/callRate.test.js", "tests/bodReportAccess.test.js", "tests/kpiFiltersConfig.test.js", "tests/heroDashOccupancyUpload.test.js", "tests/wfmImportDetails.test.js", "tests/employeeCalculationBreakdownModel.test.js", "tests/employeeDailyModel.test.js", "tests/employeeIncentivesModel.test.js", "tests/employeeKpiModel.test.js", "tests/employeeReportCoverageModel.test.js", "tests/employeeSummaryModel.test.js", "tests/managementOperationalReportModel.test.js", "tests/attendanceSheetEmployeeName.test.js", "tests/attendanceSheetStatus.test.js", "tests/attendanceSheetTime.test.js", "tests/employeeLedgerRoleFilter.test.js", "tests/eodDate.test.js", "tests/eodManagementFilters.test.js", "tests/progressiveWeeklyKpis.test.js", "tests/importHistory.test.js"]
 }

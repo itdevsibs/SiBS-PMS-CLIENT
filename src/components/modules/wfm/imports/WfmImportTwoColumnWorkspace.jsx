@@ -1,5 +1,5 @@
 import WfmImportStatusBadge from "@/components/modules/wfm/imports/WfmImportStatusBadge";
-import React, { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   PhoneCall,
   MessageSquare,
@@ -113,6 +113,32 @@ const REPORT_LEVELS_CONFIG = [
   },
 ];
 
+function resolveReportLevelId(input) {
+  if (!input) return null;
+  const normalized = String(input).trim().toUpperCase().replace(/\s+/g, " ");
+  if (!normalized) return null;
+
+  const exact = REPORT_LEVELS_CONFIG.find(
+    (def) =>
+      def.id.toUpperCase() === normalized ||
+      def.label.toUpperCase() === normalized ||
+      def.displayName.toUpperCase() === normalized,
+  );
+  if (exact) return exact.id;
+
+  if (normalized.includes("DOCUMENTED") || normalized === "AHT") return "documented-calls";
+  if (normalized.includes("SKILL STAT")) return "skill-statistics";
+  if (normalized.includes("CALL")) return "call-report-eod";
+  if (normalized.includes("CHAT")) return "chat-report-eod";
+  if (normalized.includes("OCCUPANCY")) return "agent-occupancy";
+  if (normalized.includes("LOGIN") || normalized.includes("LOGOUT")) return "agent-login-logout";
+  if (normalized.includes("ACTIVITY") || normalized.includes("BREAK")) return "agent-activity-productive-breaks";
+  if (normalized.includes("PERFORMANCE") && normalized.includes("SKILL")) return "agent-performance-by-skill";
+  if (normalized.includes("EMAIL")) return "email-level";
+  if (normalized.includes("QUALITY") || normalized === "QA") return "quality-audit";
+  return null;
+}
+
 /**
  * Format timestamp into "Oct 27, 2026 · 9:42 PM" matching approved design
  */
@@ -158,11 +184,14 @@ export default function WfmImportTwoColumnWorkspace({
   uploadsByCard = {},
   allUploadsList = [],
   isUploading = false,
+  initialLevel = "",
   onFileSelect,
   onOpenCard,
   onOpenBatchDetails,
 }) {
-  const [selectedLevelId, setSelectedLevelId] = useState("agent-activity-productive-breaks");
+  const [selectedLevelId, setSelectedLevelId] = useState(
+    () => resolveReportLevelId(initialLevel) || "agent-activity-productive-breaks",
+  );
   const [selectedSourceId, setSelectedSourceId] = useState("");
   const [isDragOver, setIsDragOver] = useState(false);
   const fileInputRef = useRef(null);

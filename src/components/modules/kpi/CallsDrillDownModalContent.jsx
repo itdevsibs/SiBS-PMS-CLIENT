@@ -2,8 +2,101 @@ import { resolvePeriodDateRange } from "./callDrillDownPeriod.js";
 import { callRate, completeCallSum, callCount, formatCallRate } from "./callRate.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ChevronLeft, ChevronRight, Search } from "lucide-react";
-import { getCallsReport } from "@/lib/axios/kpis";
+import { getCallKpis, getCallsReport } from "@/lib/axios/kpis";
+import DailyBreakdownLineChart from "@/components/common/charts/DailyBreakdownLineChart.jsx";
 import { convertDurationToSeconds } from "./callKpiDashboardUtils.js";
+
+const CALLS_DAILY_SERIES_CONFIG = [
+  {
+    id: "callsOffered",
+    label: "Calls Offered",
+    shortLabel: "Offered",
+    color: "#0b3b68",
+    strokeWidth: 2.5,
+  },
+  {
+    id: "callsHandled",
+    label: "Calls Handled",
+    shortLabel: "Handled",
+    color: "#2f6f9f",
+    strokeWidth: 2.25,
+  },
+  {
+    id: "handledWithinSla",
+    label: "Handled Within SLA",
+    shortLabel: "Within SLA",
+    color: "#0ea5e9",
+    strokeWidth: 2,
+  },
+  {
+    id: "handledOutsideSla",
+    label: "Handled Outside SLA",
+    shortLabel: "Outside SLA",
+    color: "#f59e0b",
+    strokeWidth: 2,
+    dashArray: "5 3",
+  },
+  {
+    id: "callsAbandoned",
+    label: "Abandoned / Unhandled",
+    shortLabel: "Abandoned",
+    color: "#e11d48",
+    strokeWidth: 2,
+    dashArray: "3 3",
+  },
+];
+
+function buildCallsDailyChartData(rawSeries = []) {
+  if (!Array.isArray(rawSeries)) return [];
+  return rawSeries.map((item) => {
+    const callsOffered = callCount(item?.callsOffered ?? item?.callsReceived);
+    const callsHandled = callCount(item?.callsHandled ?? item?.callsAnswered);
+    const handledWithinSla = callCount(item?.handledWithinSla ?? item?.callsAnsweredWithinSl);
+
+    const rawOutsideSla = callCount(item?.handledOutsideSla);
+    const handledOutsideSla =
+      rawOutsideSla !== null
+        ? rawOutsideSla
+        : callsHandled !== null && handledWithinSla !== null
+        ? Math.max(0, callsHandled - handledWithinSla)
+        : null;
+
+    const rawAbandoned = callCount(item?.callsAbandoned);
+    const callsAbandoned =
+      rawAbandoned !== null
+        ? rawAbandoned
+        : callsOffered !== null && callsHandled !== null
+        ? Math.max(0, callsOffered - callsHandled)
+        : null;
+
+    return {
+      key: item?.key,
+      label: item?.label,
+      callsOffered,
+      callsHandled,
+      handledWithinSla,
+      handledOutsideSla,
+      callsAbandoned,
+      tooltipRates: [
+        {
+          label: "Ans %",
+          valueText: formatCallRate(callRate(callsHandled, callsOffered)),
+          colorClass: "text-emerald-700",
+        },
+        {
+          label: "SL %",
+          valueText: formatCallRate(callRate(handledWithinSla, callsHandled)),
+          colorClass: "text-[#0b3b68]",
+        },
+        {
+          label: "Abn %",
+          valueText: formatCallRate(callRate(callsAbandoned, callsOffered)),
+          colorClass: "text-rose-600",
+        },
+      ],
+    };
+  });
+}
 
 function formatNumber(value, digits = 0) {
   if (callCount(value) === null) return "--";
@@ -28,27 +121,6 @@ function formatDuration(seconds) {
     : `${remainingSeconds}s`;
 }
 
-function ProgressRow({ label, valueText, pct, barColor = "bg-[#0b3b68]", subtext = null }) {
-  const clamped = Math.max(0, Math.min(100, Number(pct || 0)));
-  return (
-    <div className="space-y-0.5">
-      <div className="flex items-baseline justify-between gap-2 text-[11px]">
-        <span className="font-bold text-slate-700">{label}</span>
-        <div className="flex items-baseline gap-2">
-          {subtext ? <span className="text-[10.5px] font-medium text-slate-400">{subtext}</span> : null}
-          <span className="font-extrabold text-[#103B63] tabular-nums">{valueText}</span>
-        </div>
-      </div>
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-        <div
-          className={`h-full rounded-full transition-all duration-300 ${barColor}`}
-          style={{ width: `${clamped}%` }}
-        />
-      </div>
-    </div>
-  );
-}
-
 export default function CallsDrillDownModalContent({
   series = [],
   selectedIndex = 0,
@@ -63,6 +135,10 @@ export default function CallsDrillDownModalContent({
   const [selectedCountry, setSelectedCountry] = useState("");
   const [selectedLanguage, setSelectedLanguage] = useState("");
   const [reportView, setReportView] = useState("report1");
+  const [dailySeries, setDailySeries] = useState([]);
+  const [isDailyLoading, setIsDailyLoading] = useState(false);
+  const [dailyError, setDailyError] = useState(null);
+  const [dailyFilterNote, setDailyFilterNote] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(18);
   const tableContainerRef = useRef(null);
@@ -202,6 +278,91 @@ export default function CallsDrillDownModalContent({
       slPct,
     };
   }, [filteredRows]);
+
+  const hasSubRowFilter = Boolean(selectedLanguage || searchQuery.trim());
+  const matchedSkillsKey = useMemo(() => {
+    if (!hasSubRowFilter) return "";
+    const uniqueSkills = Array.from(
+      new Set(filteredRows.map((row) => String(row?.skill || "").trim()).filter(Boolean)),
+    ).sort();
+    return uniqueSkills.join(",");
+  }, [hasSubRowFilter, filteredRows]);
+
+  const hasActiveItem = Boolean(activeItem);
+  const canFetchDaily = reportView === "report2" && hasActiveItem && Boolean(dateFrom && dateTo);
+  const isDailyEmptyByFilter = hasSubRowFilter && !isLoading && filteredRows.length === 0;
+
+  useEffect(() => {
+    if (!canFetchDaily || isDailyEmptyByFilter) return undefined;
+
+    let isCancelled = false;
+
+    async function fetchDailyBreakdown() {
+      setIsDailyLoading(true);
+      setDailyError(null);
+
+      const matchedSkillsList = matchedSkillsKey ? matchedSkillsKey.split(",") : [];
+      let skillParam = filters?.skill || undefined;
+      let nextNote = null;
+
+      if (hasSubRowFilter) {
+        if (matchedSkillsList.length > 0 && matchedSkillsList.length <= 60) {
+          skillParam = matchedSkillsKey;
+        } else if (matchedSkillsList.length > 60) {
+          nextNote = "Trend scoped to country/period";
+        }
+      }
+
+      setDailyFilterNote(nextNote);
+
+      try {
+        const params = {
+          period: "custom",
+          from: dateFrom,
+          to: dateTo,
+          sourceSystem: filters?.sourceSystem || filters?.source || "US_VISA",
+          taskOrder: filters?.taskOrder || undefined,
+          country: selectedCountry || filters?.country || undefined,
+          skill: skillParam,
+          taskOrderVersionId: filters?.taskOrderVersionId || "current",
+        };
+        const res = await getCallKpis(params);
+        if (isCancelled) return;
+        const payload = res?.data?.data || res?.data || res;
+        const nextSeries = Array.isArray(payload?.series) ? payload.series : [];
+        setDailySeries(nextSeries);
+      } catch (err) {
+        if (isCancelled) return;
+        setDailySeries([]);
+        setDailyError(
+          err?.response?.data?.message || err?.message || "Failed to load daily call breakdown.",
+        );
+      } finally {
+        if (!isCancelled) setIsDailyLoading(false);
+      }
+    }
+
+    void fetchDailyBreakdown();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [
+    canFetchDaily,
+    isDailyEmptyByFilter,
+    activeItem?.key,
+    dateFrom,
+    dateTo,
+    selectedCountry,
+    hasSubRowFilter,
+    matchedSkillsKey,
+    filters?.sourceSystem,
+    filters?.source,
+    filters?.taskOrder,
+    filters?.country,
+    filters?.skill,
+    filters?.taskOrderVersionId,
+  ]);
 
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
   const safePage = Math.min(currentPage, totalPages);
@@ -419,16 +580,7 @@ export default function CallsDrillDownModalContent({
 
       {reportView === "report2" ? (
         (() => {
-          const offered = summary.callsReceived;
-          const handled = summary.callsAnswered;
-          const handledSla = summary.callsAnsweredWithinSl;
-          const abandoned = summary.callsAbandoned;
-          const outsideSla = handled === null || handledSla === null ? null : Math.max(0, handled - handledSla);
-          const outsideSlaPct = callRate(outsideSla, handled);
-          const answerRatePct = summary.answerRatePct;
           const serviceLevelPct = summary.slPct;
-          const abandonRatePct = summary.abandonedRatePct;
-
           const ahtSeconds = convertDurationToSeconds(activeItem?.ahtSeconds);
           const asaSeconds = convertDurationToSeconds(activeItem?.asaSeconds);
           const totalQueueSeconds = Number(activeItem?.totalQueueSeconds || 0);
@@ -444,202 +596,77 @@ export default function CallsDrillDownModalContent({
 
           return (
             <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden">
-              <div className="shrink-0 grid grid-cols-1 lg:grid-cols-2 gap-2.5">
-                <div className="rounded border border-slate-200 bg-white px-4 py-2.5 shadow-2xs flex flex-col justify-between gap-2">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
-                    <h3 className="m-0 text-[11px] font-black uppercase tracking-wider text-[#103B63]">
-                      Call Volume Breakdown
-                    </h3>
-                    <span className="text-[10.5px] font-semibold text-slate-400">
-                      {activeItem?.label}
+              <DailyBreakdownLineChart
+                title="Daily Call Volume Breakdown"
+                data={canFetchDaily && !isDailyEmptyByFilter ? buildCallsDailyChartData(dailySeries) : []}
+                seriesConfig={CALLS_DAILY_SERIES_CONFIG}
+                isLoading={canFetchDaily && !isDailyEmptyByFilter ? isDailyLoading : false}
+                error={canFetchDaily && !isDailyEmptyByFilter ? dailyError : null}
+                emptyMessage="No per-day call breakdown records available for this period."
+                periodLabel={activeItem?.label || ""}
+                dateFrom={dateFrom}
+                dateTo={dateTo}
+                filterNote={canFetchDaily && !isDailyEmptyByFilter ? dailyFilterNote : null}
+              />
+
+              {/* Compact Target & Efficiency Metrics Strip */}
+              <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-2">
+                <div className="rounded border border-slate-200 bg-white px-3 py-2 shadow-2xs">
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+                    SL Variance vs Target
+                  </div>
+                  <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                    <span className={`text-sm font-black tabular-nums ${slVariance === null ? "text-slate-400" : slMet ? "text-emerald-700" : "text-amber-700"}`}>
+                      {slVariance === null ? "--" : slVariance >= 0 ? `+${slVariance.toFixed(2)}%` : `${slVariance.toFixed(2)}%`}
+                    </span>
+                    <span className="text-[10px] text-slate-400 truncate">
+                      {formatPercent(serviceLevelPct)} vs {targetSlPct}%
                     </span>
                   </div>
-
-                  <div className="space-y-1.5">
-                    <ProgressRow
-                      label="Total Calls Offered"
-                      valueText={formatNumber(offered)}
-                      pct={offered > 0 ? 100 : null}
-                      barColor="bg-[#0b3b68]"
-                    />
-                    <ProgressRow
-                      label="Calls Handled"
-                      valueText={formatNumber(handled)}
-                      subtext={formatPercent(answerRatePct)}
-                      pct={answerRatePct}
-                      barColor="bg-[#2f6f9f]"
-                    />
-                    <ProgressRow
-                      label="Handled Within SLA"
-                      valueText={formatNumber(handledSla)}
-                      subtext={`${formatPercent(serviceLevelPct)} of handled`}
-                      pct={serviceLevelPct}
-                      barColor="bg-[#4c9aca]"
-                    />
-                    <ProgressRow
-                      label="Handled Outside SLA"
-                      valueText={formatNumber(outsideSla)}
-                      subtext={`${formatPercent(outsideSlaPct)} of handled`}
-                      pct={outsideSlaPct}
-                      barColor="bg-amber-400"
-                    />
-                    <ProgressRow
-                      label="Abandoned / Unhandled"
-                      valueText={formatNumber(abandoned)}
-                      subtext={formatPercent(abandonRatePct)}
-                      pct={abandonRatePct}
-                      barColor="bg-rose-400"
-                    />
-                  </div>
                 </div>
 
-                <div className="rounded border border-slate-200 bg-white px-4 py-2.5 shadow-2xs flex flex-col justify-between gap-2">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
-                    <h3 className="m-0 text-[11px] font-black uppercase tracking-wider text-[#103B63]">
-                      Target &amp; Efficiency Metrics
-                    </h3>
-                    <span className="text-[10.5px] font-semibold text-slate-400">
-                      Variance &amp; Speed
+                <div className="rounded border border-slate-200 bg-white px-3 py-2 shadow-2xs">
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+                    AHT Variance vs Target
+                  </div>
+                  <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                    <span className={`text-sm font-black tabular-nums ${ahtSeconds <= 0 ? "text-slate-400" : ahtMet ? "text-emerald-700" : "text-amber-700"}`}>
+                      {ahtSeconds > 0
+                        ? `${ahtVariance > 0 ? "+" : ""}${formatNumber(ahtVariance)}s`
+                        : "--"}
+                    </span>
+                    <span className="text-[10px] text-slate-400 truncate">
+                      Target {formatNumber(targetAhtSec)}s ({formatDuration(targetAhtSec)})
                     </span>
                   </div>
+                </div>
 
-                  <div className="grid flex-1 grid-cols-2 gap-2">
-                    <div className="rounded bg-slate-50 px-2.5 py-2 border border-slate-100">
-                      <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
-                        SL Variance vs Target
-                      </div>
-                      <div className={`mt-0.5 text-sm font-black tabular-nums ${slVariance === null ? "text-slate-400" : slMet ? "text-emerald-700" : "text-amber-700"}`}>
-                        {slVariance === null ? "--" : slVariance >= 0 ? `+${slVariance.toFixed(2)}%` : `${slVariance.toFixed(2)}%`}
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        Actual {formatPercent(serviceLevelPct)} vs {targetSlPct}%
-                      </div>
-                    </div>
-
-                    <div className="rounded bg-slate-50 px-2.5 py-2 border border-slate-100">
-                      <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
-                        AHT Variance vs Target
-                      </div>
-                      <div className={`mt-0.5 text-sm font-black tabular-nums ${ahtSeconds <= 0 ? "text-slate-400" : ahtMet ? "text-emerald-700" : "text-amber-700"}`}>
-                        {ahtSeconds > 0
-                          ? `${ahtVariance > 0 ? "+" : ""}${formatNumber(ahtVariance)}s`
-                          : "--"}
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        Target {formatNumber(targetAhtSec)}s ({formatDuration(targetAhtSec)})
-                      </div>
-                    </div>
-
-                    <div className="rounded bg-slate-50 px-2.5 py-2 border border-slate-100">
-                      <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
-                        Avg Speed of Answer (ASA)
-                      </div>
-                      <div className="mt-0.5 text-sm font-black text-[#103B63] tabular-nums">
-                        {asaSeconds > 0 ? `${formatNumber(asaSeconds)}s` : "--"}
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        Total queue: {totalQueueSeconds > 0 ? formatDuration(totalQueueSeconds) : "--"}
-                      </div>
-                    </div>
-
-                    <div className="rounded bg-slate-50 px-2.5 py-2 border border-slate-100">
-                      <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
-                        AHT Sample Coverage
-                      </div>
-                      <div className="mt-0.5 text-sm font-black text-[#103B63] tabular-nums">
-                        {ahtCoveragePct != null ? formatPercent(ahtCoveragePct) : "--"}
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        {ahtCalls > 0 ? `${formatNumber(ahtCalls)} documented calls` : "Pending AHT source"}
-                      </div>
-                    </div>
+                <div className="rounded border border-slate-200 bg-white px-3 py-2 shadow-2xs">
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+                    Avg Speed of Answer (ASA)
+                  </div>
+                  <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                    <span className="text-sm font-black text-[#103B63] tabular-nums">
+                      {asaSeconds > 0 ? `${formatNumber(asaSeconds)}s` : "--"}
+                    </span>
+                    <span className="text-[10px] text-slate-400 truncate">
+                      Queue: {totalQueueSeconds > 0 ? formatDuration(totalQueueSeconds) : "--"}
+                    </span>
                   </div>
                 </div>
-              </div>
 
-              <div className="flex-1 min-h-0 flex flex-col rounded border border-slate-200 bg-white shadow-2xs overflow-hidden">
-                <div className="shrink-0 flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-1.5">
-                  <h3 className="m-0 text-[11px] font-black uppercase tracking-wider text-[#103B63]">
-                    Detailed Metrics
-                  </h3>
-                  <span className="text-[10.5px] font-semibold text-slate-500">
-                    Complete call performance summary
-                  </span>
-                </div>
-
-                <div className="flex-1 min-h-0 overflow-hidden">
-                  <table className="h-full w-full border-collapse text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50/70 text-[9.5px] font-extrabold uppercase tracking-wider text-slate-500">
-                        <th className="px-3.5 py-1.5">Metric</th>
-                        <th className="px-3 py-1.5 text-right">Value</th>
-                        <th className="px-3 py-1.5 text-right">Share / Benchmark</th>
-                        <th className="px-3.5 py-1.5 text-right">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      <tr>
-                        <td className="px-3.5 py-1 font-semibold text-slate-700">Calls Offered</td>
-                        <td className="px-3 py-1 text-right font-bold text-[#103B63] tabular-nums">{formatNumber(offered)}</td>
-                        <td className="px-3 py-1 text-right text-slate-500 tabular-nums">100% of volume</td>
-                        <td className="px-3.5 py-1 text-right text-slate-400">--</td>
-                      </tr>
-                      <tr>
-                        <td className="px-3.5 py-1 font-semibold text-slate-700">Calls Handled</td>
-                        <td className="px-3 py-1 text-right font-bold text-[#103B63] tabular-nums">{formatNumber(handled)}</td>
-                        <td className="px-3 py-1 text-right text-slate-500 tabular-nums">{formatPercent(answerRatePct)} answer rate</td>
-                        <td className="px-3.5 py-1 text-right text-slate-400">--</td>
-                      </tr>
-                      <tr>
-                        <td className="px-3.5 py-1 font-semibold text-slate-700">Handled Within SLA</td>
-                        <td className="px-3 py-1 text-right font-bold text-[#103B63] tabular-nums">{formatNumber(handledSla)}</td>
-                        <td className="px-3 py-1 text-right text-slate-500 tabular-nums">{formatPercent(serviceLevelPct)} vs {targetSlPct}% target</td>
-                        <td className="px-3.5 py-1 text-right">
-                          <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${serviceLevelPct === null ? "text-slate-400" : slMet ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
-                            {serviceLevelPct === null ? "--" : slMet ? "Target Met" : "Below Target"}
-                          </span>
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="px-3.5 py-1 font-semibold text-slate-700">Handled Outside SLA</td>
-                        <td className="px-3 py-1 text-right font-bold text-[#103B63] tabular-nums">{formatNumber(outsideSla)}</td>
-                        <td className="px-3 py-1 text-right text-slate-500 tabular-nums">{formatPercent(outsideSlaPct)} of handled</td>
-                        <td className="px-3.5 py-1 text-right text-slate-400">--</td>
-                      </tr>
-                      <tr>
-                        <td className="px-3.5 py-1 font-semibold text-slate-700">Abandoned / Unhandled</td>
-                        <td className="px-3 py-1 text-right font-bold text-[#103B63] tabular-nums">{formatNumber(abandoned)}</td>
-                        <td className="px-3 py-1 text-right text-slate-500 tabular-nums">{formatPercent(abandonRatePct)} of offered</td>
-                        <td className="px-3.5 py-1 text-right text-slate-400">--</td>
-                      </tr>
-                      <tr>
-                        <td className="px-3.5 py-1 font-semibold text-slate-700">Average Handling Time (AHT)</td>
-                        <td className="px-3 py-1 text-right font-bold text-[#103B63] tabular-nums">
-                          {ahtSeconds > 0 ? `${formatNumber(ahtSeconds)}s (${formatDuration(ahtSeconds)})` : "--"}
-                        </td>
-                        <td className="px-3 py-1 text-right text-slate-500 tabular-nums">Target {formatNumber(targetAhtSec)}s</td>
-                        <td className="px-3.5 py-1 text-right">
-                          {ahtSeconds > 0 ? (
-                            <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${ahtMet ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
-                              {ahtMet ? "On Target" : "Over Target"}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">--</span>
-                          )}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="px-3.5 py-1 font-semibold text-slate-700">Average Speed of Answer (ASA)</td>
-                        <td className="px-3 py-1 text-right font-bold text-[#103B63] tabular-nums">
-                          {asaSeconds > 0 ? `${formatNumber(asaSeconds)}s` : "--"}
-                        </td>
-                        <td className="px-3 py-1 text-right text-slate-500 tabular-nums">
-                          Total queue: {totalQueueSeconds > 0 ? formatDuration(totalQueueSeconds) : "--"}
-                        </td>
-                        <td className="px-3.5 py-1 text-right text-slate-400">--</td>
-                      </tr>
-                    </tbody>
-                  </table>
+                <div className="rounded border border-slate-200 bg-white px-3 py-2 shadow-2xs">
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+                    AHT Sample Coverage
+                  </div>
+                  <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                    <span className="text-sm font-black text-[#103B63] tabular-nums">
+                      {ahtCoveragePct != null ? formatPercent(ahtCoveragePct) : "--"}
+                    </span>
+                    <span className="text-[10px] text-slate-400 truncate">
+                      {ahtCalls > 0 ? `${formatNumber(ahtCalls)} documented` : "Pending AHT source"}
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>

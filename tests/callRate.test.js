@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { callRate, completeCallSum, formatCallRate } from './callRate.js';
+import { callRate, completeCallSum, formatCallRate } from '../src/components/modules/kpi/callRate.js';
 
 test('answer, service, outside SLA and abandonment rates use the correct denominators',()=>{
   assert.equal(callRate(800,1000),80);

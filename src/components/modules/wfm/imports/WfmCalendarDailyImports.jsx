@@ -24,10 +24,13 @@ import AppModal from "@/components/common/ui/AppModal";
 import { formatRelativeTime, getImportDisplayStatus } from "@/lib/wfm-import-utils";
 import { getRepositoryReportTypeForUpload, getRepositoryToolForUpload } from "@/lib/wfm-import-repository-tools";
 import { formatWfmImportReportingDate } from "@/lib/wfm-import-reporting-dates";
+import { formatHourRangeLabel } from "@/lib/wfm-import-calendar-time";
 import WfmRepositoryReportTypeBadge from "./WfmRepositoryReportTypeBadge";
 
 export default function WfmCalendarDailyImports({
   date,
+  hour = null,
+  onClearHour = null,
   uploads = [],
   pagination = {},
   loading,
@@ -69,6 +72,9 @@ export default function WfmCalendarDailyImports({
       }).format(new Date(`${date}T12:00:00Z`))
     : "";
 
+  const hourRangeLabel =
+    hour !== null && hour !== undefined ? formatHourRangeLabel(hour) : "";
+
   return (
     <section
       className="flex flex-col h-full overflow-hidden bg-white"
@@ -83,10 +89,24 @@ export default function WfmCalendarDailyImports({
             <div className="min-w-0">
               <h3 className="m-0 text-base font-bold text-sibs-primary-1 truncate leading-tight">
                 Data imported on {formattedDate || "selected date"}
+                {hourRangeLabel ? ` · ${hourRangeLabel}` : ""}
               </h3>
-              <p className="m-0 mt-0.5 text-xs text-slate-500 font-medium">
-                Files uploaded on this date · <span className="font-bold text-sky-700">{pagination.total || 0}</span> {(pagination.total || 0) === 1 ? "file imported" : "files imported"}
-              </p>
+              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500 font-medium">
+                <span>
+                  {hourRangeLabel ? "Files uploaded during this hour" : "Files uploaded on this date"} ·{" "}
+                  <span className="font-bold text-sky-700">{pagination.total || 0}</span>{" "}
+                  {(pagination.total || 0) === 1 ? "file imported" : "files imported"}
+                </span>
+                {hourRangeLabel && onClearHour ? (
+                  <button
+                    type="button"
+                    onClick={onClearHour}
+                    className="inline-flex items-center rounded-md border border-sky-200 bg-white px-2 py-0.5 text-[11px] font-bold text-[#0b3b68] hover:bg-sky-50 transition cursor-pointer"
+                  >
+                    Show all uploads for this day
+                  </button>
+                ) : null}
+              </div>
             </div>
           </div>
         </div>

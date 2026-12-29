@@ -1,10 +1,11 @@
 import { recordAuditLog } from "@/lib/audit-logger";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useLocation, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
   AlertTriangle,
   Calendar,
+  CalendarCheck2,
   CalendarDays,
   CheckCircle2,
   ChevronLeft,
@@ -32,11 +33,13 @@ import AppModal from "@/components/common/ui/AppModal";
 import ConfirmationModal from "@/components/common/ui/ConfirmationModal";
 import LoadingModal from "@/components/common/ui/LoadingModal";
 import WfmBatchDetailsModal from "@/components/modules/wfm/imports/WfmBatchDetailsModal";
-import WfmImportCalendar, { calendarMonthShift, manilaDateKey } from "@/components/modules/wfm/imports/WfmImportCalendar";
+import WfmImportCalendar, { calendarMonthShift } from "@/components/modules/wfm/imports/WfmImportCalendar";
 import WfmImportWeekCalendar from "@/components/modules/wfm/imports/WfmImportWeekCalendar";
 import WfmImportDayCalendar from "@/components/modules/wfm/imports/WfmImportDayCalendar";
 import WfmImportYearCalendar from "@/components/modules/wfm/imports/WfmImportYearCalendar";
 import WfmCalendarDailyImports from "@/components/modules/wfm/imports/WfmCalendarDailyImports";
+import WfmProductionCoverageCalendar from "@/components/modules/wfm/imports/WfmProductionCoverageCalendar";
+import WfmProductionCoverageDayDrawer from "@/components/modules/wfm/imports/WfmProductionCoverageDayDrawer";
 import WfmRepositoryReportTypeBadge from "@/components/modules/wfm/imports/WfmRepositoryReportTypeBadge";
 import WfmReadOnlyExcelModal from "@/components/modules/wfm/imports/WfmReadOnlyExcelModal";
 import WfmFilterBar from "@/components/modules/wfm/imports/WfmFilterBar";
@@ -50,7 +53,13 @@ import { getAuthDisplayName } from "@/lib/auth";
 import { recordLocalImportHistoryQuietly } from "@/lib/axios/import-history";
 import { removeWfmGraphReportsForUpload } from "@/lib/wfm-graph-reports";
 import { accountOptions, getRawDataCards } from "@/lib/wfm-raw-data-cards";
-import { formatWfmImportReportingDate, formatWfmImportCoverage } from "@/lib/wfm-import-reporting-dates";
+import { formatWfmImportReportingDate, formatWfmImportCoverage, getMonthDateBounds } from "@/lib/wfm-import-reporting-dates";
+import {
+  getManilaTodayKey,
+  getSundayOfWeek,
+  getWeekDateKeys,
+  shiftDateKey,
+} from "@/lib/wfm-import-calendar-time";
 import {
   getRepositoryReportTypeForUpload,
   getRepositoryToolForUpload,
@@ -64,6 +73,8 @@ import {
   getUsVisaImportSummary,
   getUsVisaImportCalendar,
   getUsVisaImportCalendarDay,
+  getUsVisaImportCalendarRange,
+  getUsVisaProductionCoverage,
 } from "@/lib/axios/us-visa-imports";
 import {
   EMPTY_IMPORT_SUMMARY,
@@ -101,6 +112,7 @@ function normalizeLevelValue(val) {
 
 export default function WfmImportedRepository() {
   const location = useLocation();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const dashboard = useDashboardPage();
   const userName = dashboard.userName || getAuthDisplayName(dashboard.authUser);
@@ -161,29 +173,34 @@ export default function WfmImportedRepository() {
       localStorage.setItem("wfm_repository_view", view);
     } catch {}
   };
-  const [calendarMonth, setCalendarMonth] = useState(() => manilaDateKey().slice(0, 7));
-  const [currentWeekStart, setCurrentWeekStart] = useState(() => {
-    const today = new Date();
-    const day = today.getDay();
-    const diff = today.getDate() - day;
-    const sunday = new Date(today.setDate(diff));
-    const y = sunday.getFullYear();
-    const m = String(sunday.getMonth() + 1).padStart(2, "0");
-    const d = String(sunday.getDate()).padStart(2, "0");
-    return `${y}-${m}-${d}`;
-  });
-  const [currentDayView, setCurrentDayView] = useState(() => manilaDateKey());
-  const [currentYearView, setCurrentYearView] = useState(() => Number(manilaDateKey().slice(0, 4)));
+  const [calendarMonth, setCalendarMonth] = useState(() => getManilaTodayKey().slice(0, 7));
+  const [currentWeekStart, setCurrentWeekStart] = useState(() => getSundayOfWeek(getManilaTodayKey()));
+  const [currentDayView, setCurrentDayView] = useState(() => getManilaTodayKey());
+  const [currentYearView, setCurrentYearView] = useState(() => Number(getManilaTodayKey().slice(0, 4)));
   const [selectedCalendarDay, setSelectedCalendarDay] = useState(null);
+  const [selectedCalendarHour, setSelectedCalendarHour] = useState(null);
   const [isDailyDrawerOpen, setIsDailyDrawerOpen] = useState(false);
   const [calendarDays, setCalendarDays] = useState([]);
   const [calendarLoading, setCalendarLoading] = useState(false);
   const [calendarError, setCalendarError] = useState("");
+  const [rangeBatches, setRangeBatches] = useState([]);
+  const [rangeTotalsByDate, setRangeTotalsByDate] = useState({});
+  const [rangeTruncated, setRangeTruncated] = useState(false);
+  const [rangeLoading, setRangeLoading] = useState(false);
+  const [rangeError, setRangeError] = useState("");
   const [dailyUploads, setDailyUploads] = useState([]);
   const [dailyPagination, setDailyPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 1 });
   const [dailyLoading, setDailyLoading] = useState(false);
   const [dailyError, setDailyError] = useState("");
   const [dailyPage, setDailyPage] = useState(1);
+
+  // Production-date coverage calendar state
+  const [coverageData, setCoverageData] = useState(null);
+  const [coverageLoading, setCoverageLoading] = useState(false);
+  const [coverageError, setCoverageError] = useState("");
+  const [selectedCoverageDay, setSelectedCoverageDay] = useState(null);
+  const [isCoverageDrawerOpen, setIsCoverageDrawerOpen] = useState(false);
+  const [productionDateFilter, setProductionDateFilter] = useState("");
 
 
   // Sync filters when navigated from another page (e.g. Open button in Import Data)
@@ -218,7 +235,7 @@ export default function WfmImportedRepository() {
     const rawView =
       location.state?.view ||
       searchParams.get("view");
-    if (rawView === "list" || rawView === "calendar") {
+    if (rawView === "list" || rawView === "calendar" || rawView === "coverage") {
       setRepositoryView(rawView);
     }
   }, [location.key]);
@@ -465,6 +482,16 @@ export default function WfmImportedRepository() {
       result = result.filter((u) => getRepositoryToolForUpload(u) === effectiveSelectedTool);
     }
 
+    if (productionDateFilter) {
+      result = result.filter((u) => {
+        const from = String(u.reportDateFrom || "").slice(0, 10);
+        const to = String(u.reportDateTo || u.reportDateFrom || "").slice(0, 10);
+        if (!from && !to) return false;
+        if (from && to) return productionDateFilter >= from && productionDateFilter <= to;
+        return (from || to) === productionDateFilter;
+      });
+    }
+
     const searchValue = (uploadedDataSearch || "").trim().toLowerCase();
     if (!searchValue) return result;
 
@@ -474,7 +501,7 @@ export default function WfmImportedRepository() {
         (upload.batchCode || "").toLowerCase().includes(searchValue) ||
         (upload.rawDataTitle || "").toLowerCase().includes(searchValue),
     );
-  }, [levelFilteredUploads, effectiveSelectedTool, uploadedDataSearch]);
+  }, [levelFilteredUploads, effectiveSelectedTool, productionDateFilter, uploadedDataSearch]);
 
   // Server-side calendar queries keep the calendar complete even beyond the
   // legacy list's 100-history-item limit. Abort stale results on filter changes.
@@ -497,6 +524,60 @@ export default function WfmImportedRepository() {
   }, [repositoryView, calendarFilters, summaryRefreshVersion]);
 
   useEffect(() => {
+    if (repositoryView !== "calendar" || !["day", "week"].includes(selectedTimeframe)) return;
+    let active = true;
+    let startDate = currentDayView;
+    let endDate = currentDayView;
+    if (selectedTimeframe === "week") {
+      const weekKeys = getWeekDateKeys(currentWeekStart);
+      startDate = weekKeys[0];
+      endDate = weekKeys[6];
+    }
+    setRangeLoading(true);
+    setRangeError("");
+    getUsVisaImportCalendarRange({
+      startDate,
+      endDate,
+      account: selectedAccount,
+      level: selectedLevel,
+      tool: effectiveSelectedTool,
+      search: uploadedDataSearch,
+    })
+      .then((response) => {
+        if (!active) return;
+        const mapped = (response.data || []).map((batch) => ({
+          ...mapCalendarBatchToUpload(batch),
+          createdAt: batch.createdAt || null,
+        }));
+        setRangeBatches(mapped);
+        setRangeTotalsByDate(response.totalsByDate || {});
+        setRangeTruncated(Boolean(response.truncated));
+      })
+      .catch(() => {
+        if (active) {
+          setRangeBatches([]);
+          setRangeTotalsByDate({});
+          setRangeTruncated(false);
+          setRangeError("Unable to load upload timeline. Please try again.");
+        }
+      })
+      .finally(() => {
+        if (active) setRangeLoading(false);
+      });
+    return () => { active = false; };
+  }, [
+    repositoryView,
+    selectedTimeframe,
+    currentDayView,
+    currentWeekStart,
+    selectedAccount,
+    selectedLevel,
+    effectiveSelectedTool,
+    uploadedDataSearch,
+    summaryRefreshVersion,
+  ]);
+
+  useEffect(() => {
     if (repositoryView !== "calendar" || !selectedCalendarDay) {
       setDailyUploads([]);
       return;
@@ -504,7 +585,14 @@ export default function WfmImportedRepository() {
     let active = true;
     setDailyLoading(true);
     setDailyError("");
-    getUsVisaImportCalendarDay({ ...calendarFilters, date: selectedCalendarDay, page: dailyPage, limit: 20 })
+    getUsVisaImportCalendarDay({
+      ...calendarFilters,
+      month: selectedCalendarDay.slice(0, 7),
+      date: selectedCalendarDay,
+      ...(selectedCalendarHour !== null ? { hour: selectedCalendarHour } : {}),
+      page: dailyPage,
+      limit: 20,
+    })
       .then((response) => {
         if (!active) return;
         setDailyUploads((response.data || []).map(mapCalendarBatchToUpload));
@@ -513,62 +601,77 @@ export default function WfmImportedRepository() {
         if (active) { setDailyUploads([]); setDailyPagination({ page: 1, total: 0, totalPages: 1 }); setDailyError("Unable to load imports for this date."); }
       }).finally(() => { if (active) setDailyLoading(false); });
     return () => { active = false; };
-  }, [repositoryView, calendarFilters, selectedCalendarDay, dailyPage, summaryRefreshVersion]);
+  }, [repositoryView, calendarFilters, selectedCalendarDay, selectedCalendarHour, dailyPage, summaryRefreshVersion]);
 
-  useEffect(() => { setDailyPage(1); }, [calendarFilters, selectedCalendarDay]);
+  useEffect(() => { setDailyPage(1); }, [calendarFilters, selectedCalendarDay, selectedCalendarHour]);
+
+  useEffect(() => {
+    if (repositoryView !== "coverage") return;
+    let active = true;
+    const { startDate, endDate } = getMonthDateBounds(calendarMonth);
+    setCoverageLoading(true);
+    setCoverageError("");
+    getUsVisaProductionCoverage({
+      startDate,
+      endDate,
+      reportType: selectedLevel,
+      tool: effectiveSelectedTool,
+      account: selectedAccount,
+    })
+      .then((response) => {
+        if (active) setCoverageData(response);
+      })
+      .catch(() => {
+        if (active) {
+          setCoverageData(null);
+          setCoverageError("Unable to load production-date coverage. Please try again.");
+        }
+      })
+      .finally(() => {
+        if (active) setCoverageLoading(false);
+      });
+    return () => { active = false; };
+  }, [repositoryView, calendarMonth, selectedLevel, effectiveSelectedTool, selectedAccount, summaryRefreshVersion]);
 
   const changeCalendarMonth = (month) => {
     setCalendarMonth(month);
     setSelectedCalendarDay(null);
+    setSelectedCalendarHour(null);
     setIsDailyDrawerOpen(false);
+    setSelectedCoverageDay(null);
+    setIsCoverageDrawerOpen(false);
     setDailyPage(1);
   };
 
   const handleNavigateWeek = (direction) => {
     if (direction === 0) {
-      // Today's week
-      const today = new Date();
-      const day = today.getDay();
-      const diff = today.getDate() - day;
-      const sunday = new Date(today.setDate(diff));
-      const y = sunday.getFullYear();
-      const m = String(sunday.getMonth() + 1).padStart(2, "0");
-      const d = String(sunday.getDate()).padStart(2, "0");
-      setCurrentWeekStart(`${y}-${m}-${d}`);
-      setCalendarMonth(`${y}-${m}`);
+      const sundayKey = getSundayOfWeek(getManilaTodayKey());
+      setCurrentWeekStart(sundayKey);
+      setCalendarMonth(sundayKey.slice(0, 7));
       return;
     }
-    const current = new Date(`${currentWeekStart}T12:00:00Z`);
-    current.setDate(current.getDate() + direction * 7);
-    const y = current.getFullYear();
-    const m = String(current.getMonth() + 1).padStart(2, "0");
-    const d = String(current.getDate()).padStart(2, "0");
-    setCurrentWeekStart(`${y}-${m}-${d}`);
-    setCalendarMonth(`${y}-${m}`);
+    const nextSunday = shiftDateKey(currentWeekStart, direction * 7);
+    setCurrentWeekStart(nextSunday);
+    setCalendarMonth(nextSunday.slice(0, 7));
   };
 
   const handleNavigateDay = (direction) => {
     if (direction === 0) {
-      const today = manilaDateKey();
+      const today = getManilaTodayKey();
       setCurrentDayView(today);
       setCalendarMonth(today.slice(0, 7));
       return;
     }
-    const current = new Date(`${currentDayView}T12:00:00Z`);
-    current.setDate(current.getDate() + direction);
-    const y = current.getUTCFullYear();
-    const m = String(current.getUTCMonth() + 1).padStart(2, "0");
-    const d = String(current.getUTCDate()).padStart(2, "0");
-    const newDay = `${y}-${m}-${d}`;
+    const newDay = shiftDateKey(currentDayView, direction);
     setCurrentDayView(newDay);
-    setCalendarMonth(`${y}-${m}`);
+    setCalendarMonth(newDay.slice(0, 7));
   };
 
   const handleNavigateYear = (direction) => {
     if (direction === 0) {
-      const todayYear = Number(manilaDateKey().slice(0, 4));
+      const todayYear = Number(getManilaTodayKey().slice(0, 4));
       setCurrentYearView(todayYear);
-      setCalendarMonth(manilaDateKey().slice(0, 7));
+      setCalendarMonth(getManilaTodayKey().slice(0, 7));
       return;
     }
     const nextYear = currentYearView + direction;
@@ -576,13 +679,13 @@ export default function WfmImportedRepository() {
     setCalendarMonth(`${nextYear}-01`);
   };
 
-  const handleSelectCalendarDay = (day, dayData) => {
+  const handleSelectCalendarDay = (day, dayData, hour = null) => {
     setSelectedCalendarDay(day);
-    // If the day has batches/imports or if clicked, open the right drawer
-    if (dayData?.batchCount > 0) {
+    setSelectedCalendarHour(hour !== undefined ? hour : null);
+    const isHourlyView = selectedTimeframe === "day" || selectedTimeframe === "week";
+    if (isHourlyView || hour !== null || dayData?.batchCount > 0) {
       setIsDailyDrawerOpen(true);
     } else {
-      // If user clicks a blank day, don't open the drawer
       setIsDailyDrawerOpen(false);
     }
   };
@@ -595,7 +698,7 @@ export default function WfmImportedRepository() {
   useEffect(() => {
     setCurrentPage(1);
     setOpenActionMenuId(null);
-  }, [selectedLevel, effectiveSelectedTool, uploadedDataSearch]);
+  }, [selectedLevel, effectiveSelectedTool, productionDateFilter, uploadedDataSearch]);
 
   // Close actions dropdown on outside click or Esc
   useEffect(() => {
@@ -779,6 +882,19 @@ export default function WfmImportedRepository() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => handleSelectRepositoryView("coverage")}
+                    aria-pressed={repositoryView === "coverage"}
+                    className={`flex h-7.5 items-center gap-1 rounded-md px-2.5 text-[11px] transition-all cursor-pointer ${
+                      repositoryView === "coverage"
+                        ? "bg-[#042c51] text-white shadow-xs font-extrabold"
+                        : "text-slate-600 hover:text-slate-900 hover:bg-white/50 font-bold"
+                    }`}
+                  >
+                    <CalendarCheck2 className="h-3 w-3" />
+                    <span>Coverage</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => handleSelectRepositoryView("list")}
                     aria-pressed={repositoryView === "list"}
                     className={`flex h-7.5 items-center gap-1 rounded-md px-2.5 text-[11px] transition-all cursor-pointer ${
@@ -825,7 +941,7 @@ export default function WfmImportedRepository() {
                   <SingleSelectDropdown
                     value={selectedLevel}
                     onChange={(e) => { setSelectedLevel(e.target.value); setSelectedTool("ALL"); }}
-                    options={repositoryView === "calendar" ? levelOptions.map((option) => ({ ...option, label: option.label.replace(/ \(\d+\)$/, "") })) : levelOptions}
+                    options={repositoryView === "calendar" || repositoryView === "coverage" ? levelOptions.map((option) => ({ ...option, label: option.label.replace(/ \(\d+\)$/, "") })) : levelOptions}
                     placeholder="Select Level..."
                     buttonClassName="h-8 rounded-lg border-slate-200 px-2 text-[11px] font-semibold shadow-2xs"
                   />
@@ -836,7 +952,7 @@ export default function WfmImportedRepository() {
                   <SingleSelectDropdown
                     value={effectiveSelectedTool}
                     onChange={(e) => setSelectedTool(e.target.value)}
-                    options={repositoryView === "calendar" ? toolOptions.map((option) => ({ ...option, label: option.label.replace(/ \(\d+\)$/, "") })) : toolOptions}
+                    options={repositoryView === "calendar" || repositoryView === "coverage" ? toolOptions.map((option) => ({ ...option, label: option.label.replace(/ \(\d+\)$/, "") })) : toolOptions}
                     placeholder="Select Tool..."
                     buttonClassName="h-8 rounded-lg border-slate-200 px-2 text-[11px] font-semibold shadow-2xs"
                   />
@@ -868,6 +984,7 @@ export default function WfmImportedRepository() {
                     setSelectedLevel("ALL");
                     setSelectedTool("ALL");
                     setSelectedTimeframe("all");
+                    setProductionDateFilter("");
                     setUploadedDataSearch("");
                   }}
                   className="h-8 shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 shadow-2xs transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 cursor-pointer text-center"
@@ -884,9 +1001,13 @@ export default function WfmImportedRepository() {
                   <WfmImportDayCalendar
                     selectedDay={selectedCalendarDay}
                     onSelectDay={handleSelectCalendarDay}
+                    onSelectBatch={handleOpenBatchDetails}
                     days={calendarDays}
-                    loading={calendarLoading}
-                    error={calendarError}
+                    batches={rangeBatches}
+                    totalsByDate={rangeTotalsByDate}
+                    truncated={rangeTruncated}
+                    loading={rangeLoading}
+                    error={rangeError}
                     currentDay={currentDayView}
                     onNavigateDay={handleNavigateDay}
                   />
@@ -894,9 +1015,13 @@ export default function WfmImportedRepository() {
                   <WfmImportWeekCalendar
                     selectedDay={selectedCalendarDay}
                     onSelectDay={handleSelectCalendarDay}
+                    onSelectBatch={handleOpenBatchDetails}
                     days={calendarDays}
-                    loading={calendarLoading}
-                    error={calendarError}
+                    batches={rangeBatches}
+                    totalsByDate={rangeTotalsByDate}
+                    truncated={rangeTruncated}
+                    loading={rangeLoading}
+                    error={rangeError}
                     onNavigateWeek={handleNavigateWeek}
                     currentWeekStart={currentWeekStart}
                   />
@@ -956,6 +1081,8 @@ export default function WfmImportedRepository() {
                     >
                       <WfmCalendarDailyImports
                         date={selectedCalendarDay}
+                        hour={selectedCalendarHour}
+                        onClearHour={() => setSelectedCalendarHour(null)}
                         uploads={dailyUploads}
                         pagination={dailyPagination}
                         loading={dailyLoading}
@@ -972,8 +1099,103 @@ export default function WfmImportedRepository() {
               </>
             ) : null}
 
+            {repositoryView === "coverage" ? (
+              <>
+                <WfmProductionCoverageCalendar
+                  month={calendarMonth}
+                  onMonthChange={changeCalendarMonth}
+                  selectedDay={selectedCoverageDay}
+                  onSelectDay={(day) => {
+                    setSelectedCoverageDay(day);
+                    setIsCoverageDrawerOpen(true);
+                  }}
+                  coverageData={coverageData}
+                  loading={coverageLoading}
+                  error={coverageError}
+                />
+
+                {/* Slide-out coverage detail drawer */}
+                <div
+                  className={`fixed inset-0 z-[100] overflow-hidden transition-all duration-300 ${
+                    isCoverageDrawerOpen && selectedCoverageDay
+                      ? "pointer-events-auto visible"
+                      : "pointer-events-none invisible"
+                  }`}
+                  role="dialog"
+                  aria-modal="true"
+                >
+                  <div
+                    className={`fixed inset-0 bg-slate-900/20 transition-opacity duration-300 ease-out ${
+                      isCoverageDrawerOpen && selectedCoverageDay ? "opacity-100" : "opacity-0"
+                    }`}
+                    onClick={() => setIsCoverageDrawerOpen(false)}
+                    aria-hidden="true"
+                  />
+
+                  <div className="fixed inset-y-0 right-0 flex max-w-full pl-6">
+                    <div
+                      className={`w-screen max-w-2xl sm:max-w-3xl lg:max-w-[780px] shadow-2xl transition-transform duration-300 ease-out transform ${
+                        isCoverageDrawerOpen && selectedCoverageDay
+                          ? "translate-x-0"
+                          : "translate-x-full"
+                      }`}
+                    >
+                      <WfmProductionCoverageDayDrawer
+                        date={selectedCoverageDay}
+                        dayData={selectedCoverageDay ? coverageData?.days?.[selectedCoverageDay] : null}
+                        expectedReportTypes={coverageData?.expectedReportTypes || []}
+                        onInspectBatch={(batch) => {
+                          setIsCoverageDrawerOpen(false);
+                          handleOpenBatchDetails(batch);
+                        }}
+                        onOpenRaw={(batch) => {
+                          setIsCoverageDrawerOpen(false);
+                          setSelectedRawBatch(batch);
+                        }}
+                        onImportMissing={({ reportType, label, level, date }) => {
+                          const params = new URLSearchParams();
+                          if (level) params.set("level", level);
+                          if (reportType) params.set("reportType", reportType);
+                          if (date) params.set("reportDate", date);
+                          navigate(`/import-data?${params.toString()}`, {
+                            state: {
+                              level,
+                              reportType: label || reportType,
+                              reportTypeKey: reportType,
+                              reportDate: date,
+                            },
+                          });
+                        }}
+                        onFilterRepositoryTable={(date) => {
+                          setProductionDateFilter(date);
+                          setIsCoverageDrawerOpen(false);
+                          handleSelectRepositoryView("list");
+                        }}
+                        onClose={() => setIsCoverageDrawerOpen(false)}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : null}
+
             {repositoryView === "list" ? (
               <div className="flex-1 min-h-0 flex flex-col mt-2.5">
+                {productionDateFilter ? (
+                  <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-sky-200 bg-sky-50/80 px-3 py-1.5 text-xs text-[#0b3b68]">
+                    <span className="font-semibold">
+                      Filtered by production date: <strong className="font-extrabold">{productionDateFilter}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setProductionDateFilter("")}
+                      className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-white px-2 py-0.5 text-[11px] font-bold text-[#0b3b68] hover:bg-sky-100 transition cursor-pointer"
+                    >
+                      <X className="h-3 w-3" />
+                      <span>Clear Date Filter</span>
+                    </button>
+                  </div>
+                ) : null}
                 {/* Responsive Compact Table matching approved "Import History table with explicit columns.png" */}
                 <div className="flex-1 min-h-0 overflow-hidden flex flex-col rounded-2xl border border-slate-200/90 bg-white shadow-[0_4px_20px_rgba(15,47,77,0.04)]">
                   {displayedUploads.length > 0 ? (

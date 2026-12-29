@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {getTaskOrderOptions} from '../../config/kpiFiltersConfig.js';
+import {getTaskOrderOptions} from '../src/config/kpiFiltersConfig.js';
 
 test('TL source selector is absent and both the report and TO options ignore stale source state',()=>{
  for(const name of ['Calls','Chats']){

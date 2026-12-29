@@ -3,7 +3,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import ProtectedRoute from "./components/common/auth/ProtectedRoute";
 import AiReportWrapper from "./components/modules/ai-report/AiReportWrapper";
-import { PERMISSIONS, getUserAdminAccess } from "./config/accessControl";
+import { PERMISSIONS, getUserAdminAccess, isBodSession, isBodDeferredPath } from "./config/accessControl";
 import { useAuthAccess } from "./context/AuthAccessContext";
 import AIAttendancePage from "./modules/ai-report/pages/operations/AIAttendancePage";
 import AICallsReportPage from "./modules/ai-report/pages/operations/AICallsReportPage";
@@ -44,6 +44,11 @@ import WfmImportDataPage from "./pages/workForceManagement/WfmImportDataPage";
 import WfmImportedRepository from "./pages/workForceManagement/WfmImportedRepository";
 
 function Protected({ permission, children }) {
+  const { authUser } = useAuthAccess();
+  const location = useLocation();
+  if (isBodSession(authUser) && isBodDeferredPath(location.pathname)) {
+    return <Navigate to="/bod" replace />;
+  }
   return (
     <ProtectedRoute permission={permission}>
       {children}
@@ -153,7 +158,7 @@ const Router = () => {
       <Route
         path="/occupancy"
         element={(
-          <Protected permission={PERMISSIONS.VIEW_US_VISA_OPERATIONAL_REPORT}>
+          <Protected permission={PERMISSIONS.VIEW_US_VISA_OCCUPANCY_TRACKING}>
             <OperationalReport kind="occupancy"><OccupancyPage /></OperationalReport>
           </Protected>
         )}
@@ -264,7 +269,7 @@ const Router = () => {
       <Route
         path="/ai-report/view-graphs"
         element={(
-          <Protected permission={PERMISSIONS.VIEW_WOW_REPORT}>
+          <Protected permission={PERMISSIONS.VIEW_AI_WOW_REPORT}>
             <AiReportWrapper reportId="wow-report" category="WoW Report" title="WoW Report">
               <AIWowReportPage />
             </AiReportWrapper>

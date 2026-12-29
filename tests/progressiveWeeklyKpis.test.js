@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getProgressiveWeeklyWindows, isWeeklyKpiUsable, buildPartialWeeklyResponse } from './progressiveWeeklyKpis.js';
+import { getProgressiveWeeklyWindows, isWeeklyKpiUsable, buildPartialWeeklyResponse } from '../src/pages/graphs/progressiveWeeklyKpis.js';
 
 test('six weeks are requested latest first but chart data stays chronological', () => {
   const windows=getProgressiveWeeklyWindows('2026-11-19');

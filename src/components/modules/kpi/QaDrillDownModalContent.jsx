@@ -1,7 +1,63 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ChevronLeft, ChevronRight, Eye, Search } from "lucide-react";
 import { getQualityAuditReport } from "@/lib/axios/kpis";
+import DailyBreakdownLineChart from "@/components/common/charts/DailyBreakdownLineChart.jsx";
 import QaAuditDetailModal from "./QaAuditDetailModal.jsx";
+
+const QA_DAILY_SERIES_CONFIG = [
+  {
+    id: "totalAudits",
+    label: "Total Audits",
+    shortLabel: "Total",
+    color: "#0b3b68",
+    strokeWidth: 2.5,
+  },
+  {
+    id: "callAudits",
+    label: "Call Audits",
+    shortLabel: "Calls",
+    color: "#2f6f9f",
+    strokeWidth: 2.25,
+  },
+  {
+    id: "caseAudits",
+    label: "Case Audits",
+    shortLabel: "Cases",
+    color: "#0ea5e9",
+    strokeWidth: 2,
+  },
+  {
+    id: "passedAudits",
+    label: "Target Met",
+    shortLabel: "Target Met",
+    color: "#10b981",
+    strokeWidth: 2,
+    dashArray: "5 3",
+  },
+  {
+    id: "belowTargetAudits",
+    label: "Below Target",
+    shortLabel: "Below Target",
+    color: "#e11d48",
+    strokeWidth: 2,
+    dashArray: "3 3",
+  },
+];
+
+function buildDateRangeKeys(dateFrom, dateTo) {
+  if (!dateFrom || !dateTo) return [];
+  const start = new Date(`${dateFrom}T00:00:00Z`);
+  const end = new Date(`${dateTo}T00:00:00Z`);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) return [];
+  const diffDays = Math.round((end.getTime() - start.getTime()) / 86400000);
+  if (diffDays > 120) return [];
+  const keys = [];
+  for (let i = 0; i <= diffDays; i += 1) {
+    const d = new Date(start.getTime() + i * 86400000);
+    keys.push(formatUtcDate(d));
+  }
+  return keys;
+}
 
 function formatNumber(value, digits = 0) {
   const num = Number(value || 0);
@@ -85,27 +141,6 @@ function resolvePeriodDateRange(item) {
   }
 
   return { dateFrom: undefined, dateTo: undefined };
-}
-
-function ProgressRow({ label, valueText, pct, barColor = "bg-[#174f7f]", subtext = null }) {
-  const clamped = Math.max(0, Math.min(100, Number(pct || 0)));
-  return (
-    <div className="space-y-0.5">
-      <div className="flex items-baseline justify-between gap-2 text-[11px]">
-        <span className="font-bold text-slate-700">{label}</span>
-        <div className="flex items-baseline gap-2">
-          {subtext ? <span className="text-[10.5px] font-medium text-slate-400">{subtext}</span> : null}
-          <span className="font-extrabold text-[#103B63] tabular-nums">{valueText}</span>
-        </div>
-      </div>
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-        <div
-          className={`h-full rounded-full transition-all duration-300 ${barColor}`}
-          style={{ width: `${clamped}%` }}
-        />
-      </div>
-    </div>
-  );
 }
 
 export default function QaDrillDownModalContent({
@@ -335,6 +370,98 @@ export default function QaDrillDownModalContent({
 
   const targetQaPct = Number(targets?.qaScorePct ?? 90);
 
+  const dailyChartData = useMemo(() => {
+    if (!filteredRows.length) return [];
+
+    const buckets = new Map();
+    const baseKeys = buildDateRangeKeys(dateFrom, dateTo);
+    baseKeys.forEach((key) => {
+      buckets.set(key, {
+        totalAudits: 0,
+        callAudits: 0,
+        caseAudits: 0,
+        passedAudits: 0,
+        belowTargetAudits: 0,
+        scoreSum: 0,
+      });
+    });
+
+    filteredRows.forEach((row) => {
+      const dateKey = toDateOnly(row?.auditDate);
+      if (!dateKey) return;
+      if (!buckets.has(dateKey)) {
+        buckets.set(dateKey, {
+          totalAudits: 0,
+          callAudits: 0,
+          caseAudits: 0,
+          passedAudits: 0,
+          belowTargetAudits: 0,
+          scoreSum: 0,
+        });
+      }
+      const bucket = buckets.get(dateKey);
+      const scorePct = normalizeQaScorePct(row?.totalAuditScore);
+      bucket.totalAudits += 1;
+      bucket.scoreSum += scorePct;
+      if (scorePct >= targetQaPct) {
+        bucket.passedAudits += 1;
+      } else {
+        bucket.belowTargetAudits += 1;
+      }
+
+      const lobLower = String(row?.lob || "").toLowerCase();
+      const typeLower = String(row?.auditType || "").toLowerCase();
+      if (lobLower.includes("call") || typeLower.includes("call") || lobLower.includes("voice")) {
+        bucket.callAudits += 1;
+      } else if (
+        lobLower.includes("case") ||
+        lobLower.includes("email") ||
+        typeLower.includes("case") ||
+        typeLower.includes("email")
+      ) {
+        bucket.caseAudits += 1;
+      }
+    });
+
+    return Array.from(buckets.keys())
+      .sort((a, b) => a.localeCompare(b))
+      .map((key) => {
+        const b = buckets.get(key);
+        const avgScore = b.totalAudits > 0 ? b.scoreSum / b.totalAudits : null;
+        const passRate = b.totalAudits > 0 ? (b.passedAudits / b.totalAudits) * 100 : null;
+        return {
+          key,
+          totalAudits: b.totalAudits,
+          callAudits: b.callAudits,
+          caseAudits: b.caseAudits,
+          passedAudits: b.passedAudits,
+          belowTargetAudits: b.belowTargetAudits,
+          tooltipRates: [
+            {
+              label: "Avg Score",
+              valueText: avgScore === null ? "--" : formatPercent(avgScore),
+              colorClass:
+                avgScore === null
+                  ? "text-slate-400"
+                  : avgScore >= targetQaPct
+                  ? "text-emerald-700"
+                  : "text-amber-700",
+            },
+            {
+              label: "Pass %",
+              valueText: passRate === null ? "--" : formatPercent(passRate),
+              colorClass: "text-[#0b3b68]",
+            },
+            {
+              label: "Target",
+              valueText: `${targetQaPct}%`,
+              colorClass: "text-slate-600",
+            },
+          ],
+        };
+      });
+  }, [filteredRows, dateFrom, dateTo, targetQaPct]);
+
   return (
     <div className="flex h-full min-h-0 flex-col gap-2.5">
       {/* Top Toolbar: Search + Country/LOB Filters + Report 1/2 Toggle + Date Range */}
@@ -544,169 +671,74 @@ export default function QaDrillDownModalContent({
 
           return (
             <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden">
-              <div className="shrink-0 grid grid-cols-1 lg:grid-cols-2 gap-2.5">
-                <div className="rounded border border-slate-200 bg-white px-4 py-2.5 shadow-2xs flex flex-col justify-between gap-2">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
-                    <h3 className="m-0 text-[11px] font-black uppercase tracking-wider text-[#103B63]">
-                      Quality Score &amp; Audit Mix
-                    </h3>
-                    <span className="text-[10.5px] font-semibold text-slate-400">
-                      {activeItem?.label}
+              <DailyBreakdownLineChart
+                title="Daily Quality Audit Breakdown"
+                data={dailyChartData}
+                seriesConfig={QA_DAILY_SERIES_CONFIG}
+                isLoading={isLoading}
+                error={error}
+                emptyMessage="No per-day quality audit records available for this period."
+                periodLabel={activeItem?.label || ""}
+                dateFrom={dateFrom}
+                dateTo={dateTo}
+              />
+
+              {/* Compact Benchmark & Target Comparison Strip */}
+              <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-2">
+                <div className="rounded border border-slate-200 bg-white px-3 py-2 shadow-2xs">
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+                    QA Variance vs Target
+                  </div>
+                  <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                    <span className={`text-sm font-black tabular-nums ${qaMet ? "text-emerald-700" : "text-amber-700"}`}>
+                      {qaVariance >= 0 ? `+${qaVariance.toFixed(2)}%` : `${qaVariance.toFixed(2)}%`}
+                    </span>
+                    <span className="text-[10px] text-slate-400 truncate">
+                      {formatPercent(summary.qaScorePct)} vs {targetQaPct}%
                     </span>
                   </div>
-
-                  <div className="space-y-2">
-                    <ProgressRow
-                      label="QA Score Achieved"
-                      valueText={formatPercent(summary.qaScorePct)}
-                      subtext={`Target ${targetQaPct}%`}
-                      pct={summary.qaScorePct}
-                      barColor={qaMet ? "bg-[#174f7f]" : "bg-amber-500"}
-                    />
-                    <ProgressRow
-                      label="Quality Gap to 100%"
-                      valueText={formatPercent(scoreGap)}
-                      pct={scoreGap}
-                      barColor="bg-slate-300"
-                    />
-                    <ProgressRow
-                      label="Call Audits Share"
-                      valueText={formatNumber(summary.callAudits)}
-                      subtext={formatPercent(summary.callSharePct)}
-                      pct={summary.callSharePct}
-                      barColor="bg-[#0b3b68]"
-                    />
-                    <ProgressRow
-                      label="Case Audits Share"
-                      valueText={formatNumber(summary.caseAudits)}
-                      subtext={formatPercent(summary.caseSharePct)}
-                      pct={summary.caseSharePct}
-                      barColor="bg-[#42719b]"
-                    />
-                  </div>
                 </div>
 
-                <div className="rounded border border-slate-200 bg-white px-4 py-2.5 shadow-2xs flex flex-col justify-between gap-2">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
-                    <h3 className="m-0 text-[11px] font-black uppercase tracking-wider text-[#103B63]">
-                      Benchmark &amp; Target Comparison
-                    </h3>
-                    <span className="text-[10.5px] font-semibold text-slate-400">
-                      Compliance Overview
+                <div className="rounded border border-slate-200 bg-white px-3 py-2 shadow-2xs">
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+                    Compliance Status
+                  </div>
+                  <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                    <span className={`text-sm font-black ${qaMet ? "text-emerald-700" : "text-amber-700"}`}>
+                      {qaMet ? "Target Met" : "Below Target"}
+                    </span>
+                    <span className="text-[10px] text-slate-400 truncate">
+                      Threshold {targetQaPct}%
                     </span>
                   </div>
+                </div>
 
-                  <div className="grid flex-1 grid-cols-2 gap-2">
-                    <div className="rounded bg-slate-50 px-2.5 py-2 border border-slate-100">
-                      <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
-                        QA Variance vs Target
-                      </div>
-                      <div className={`mt-0.5 text-sm font-black tabular-nums ${qaMet ? "text-emerald-700" : "text-amber-700"}`}>
-                        {qaVariance >= 0 ? `+${qaVariance.toFixed(2)}%` : `${qaVariance.toFixed(2)}%`}
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        Actual {formatPercent(summary.qaScorePct)} vs {targetQaPct}%
-                      </div>
-                    </div>
-
-                    <div className="rounded bg-slate-50 px-2.5 py-2 border border-slate-100">
-                      <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
-                        Compliance Status
-                      </div>
-                      <div className={`mt-0.5 text-sm font-black ${qaMet ? "text-emerald-700" : "text-amber-700"}`}>
-                        {qaMet ? "Target Met" : "Below Target"}
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        Threshold {targetQaPct}%
-                      </div>
-                    </div>
-
-                    <div className="rounded bg-slate-50 px-2.5 py-2 border border-slate-100">
-                      <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
-                        Total Audits
-                      </div>
-                      <div className="mt-0.5 text-sm font-black text-[#103B63] tabular-nums">
-                        {formatNumber(summary.totalAudits)}
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        Across {filteredRows.length} breakdown groups
-                      </div>
-                    </div>
-
-                    <div className="rounded bg-slate-50 px-2.5 py-2 border border-slate-100">
-                      <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
-                        Gap to 100%
-                      </div>
-                      <div className="mt-0.5 text-sm font-black text-[#103B63] tabular-nums">
-                        {formatPercent(scoreGap)}
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        Remaining quality opportunity
-                      </div>
-                    </div>
+                <div className="rounded border border-slate-200 bg-white px-3 py-2 shadow-2xs">
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+                    Total Audits
+                  </div>
+                  <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                    <span className="text-sm font-black text-[#103B63] tabular-nums">
+                      {formatNumber(summary.totalAudits)}
+                    </span>
+                    <span className="text-[10px] text-slate-400 truncate">
+                      {formatNumber(summary.callAudits)} calls • {formatNumber(summary.caseAudits)} cases
+                    </span>
                   </div>
                 </div>
-              </div>
 
-              <div className="flex-1 min-h-0 flex flex-col rounded border border-slate-200 bg-white shadow-2xs overflow-hidden">
-                <div className="shrink-0 flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-1.5">
-                  <h3 className="m-0 text-[11px] font-black uppercase tracking-wider text-[#103B63]">
-                    Detailed Metrics
-                  </h3>
-                  <span className="text-[10.5px] font-semibold text-slate-500">
-                    Complete quality audit summary
-                  </span>
-                </div>
-
-                <div className="flex-1 min-h-0 overflow-hidden">
-                  <table className="h-full w-full border-collapse text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50/70 text-[9.5px] font-extrabold uppercase tracking-wider text-slate-500">
-                        <th className="px-3.5 py-1.5">Metric</th>
-                        <th className="px-3 py-1.5 text-right">Value</th>
-                        <th className="px-3 py-1.5 text-right">Share / Benchmark</th>
-                        <th className="px-3.5 py-1.5 text-right">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      <tr>
-                        <td className="px-3.5 py-1 font-semibold text-slate-700">Total Quality Audits</td>
-                        <td className="px-3 py-1 text-right font-bold text-[#103B63] tabular-nums">{formatNumber(summary.totalAudits)}</td>
-                        <td className="px-3 py-1 text-right text-slate-500 tabular-nums">100% of audits</td>
-                        <td className="px-3.5 py-1 text-right text-slate-400">--</td>
-                      </tr>
-                      <tr>
-                        <td className="px-3.5 py-1 font-semibold text-slate-700">Average QA Score %</td>
-                        <td className="px-3 py-1 text-right font-bold text-[#103B63] tabular-nums">{formatPercent(summary.qaScorePct)}</td>
-                        <td className="px-3 py-1 text-right text-slate-500 tabular-nums">Target {targetQaPct}%</td>
-                        <td className="px-3.5 py-1 text-right">
-                          <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${qaMet ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
-                            {qaMet ? "Target Met" : "Below Target"}
-                          </span>
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="px-3.5 py-1 font-semibold text-slate-700">Call Audits</td>
-                        <td className="px-3 py-1 text-right font-bold text-[#103B63] tabular-nums">{formatNumber(summary.callAudits)}</td>
-                        <td className="px-3 py-1 text-right text-slate-500 tabular-nums">{formatPercent(summary.callSharePct)} of total</td>
-                        <td className="px-3.5 py-1 text-right text-slate-400">--</td>
-                      </tr>
-                      <tr>
-                        <td className="px-3.5 py-1 font-semibold text-slate-700">Case Audits</td>
-                        <td className="px-3 py-1 text-right font-bold text-[#103B63] tabular-nums">{formatNumber(summary.caseAudits)}</td>
-                        <td className="px-3 py-1 text-right text-slate-500 tabular-nums">{formatPercent(summary.caseSharePct)} of total</td>
-                        <td className="px-3.5 py-1 text-right text-slate-400">--</td>
-                      </tr>
-                      <tr>
-                        <td className="px-3.5 py-1 font-semibold text-slate-700">Variance vs Target</td>
-                        <td className={`px-3 py-1 text-right font-bold tabular-nums ${qaMet ? "text-emerald-700" : "text-amber-700"}`}>
-                          {qaVariance >= 0 ? `+${qaVariance.toFixed(2)}%` : `${qaVariance.toFixed(2)}%`}
-                        </td>
-                        <td className="px-3 py-1 text-right text-slate-500 tabular-nums">Gap to 100%: {formatPercent(scoreGap)}</td>
-                        <td className="px-3.5 py-1 text-right text-slate-400">--</td>
-                      </tr>
-                    </tbody>
-                  </table>
+                <div className="rounded border border-slate-200 bg-white px-3 py-2 shadow-2xs">
+                  <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+                    Gap to 100%
+                  </div>
+                  <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                    <span className="text-sm font-black text-[#103B63] tabular-nums">
+                      {formatPercent(scoreGap)}
+                    </span>
+                    <span className="text-[10px] text-slate-400 truncate">
+                      Remaining opportunity
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>

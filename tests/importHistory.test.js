@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {canAccessDashboardPath,getAllowedModules} from '../../config/accessControl.js';
+import {canAccessDashboardPath,getAllowedModules} from '../src/config/accessControl.js';
 const read=path=>readFileSync(new URL(path,import.meta.url),'utf8');
 test('Import History is accessible only to WFM and Super Admin; sidebar destination is authorized',()=>{for(let level=0;level<=11;level++){const user={adminAccess:level,tokenType:'admin'};const expected=[7,9].includes(level);assert.equal(canAccessDashboardPath(user,'/import-history'),expected);const mod=getAllowedModules(user).find(m=>m.key==='data-imports');const item=mod?.submodules?.find(m=>m.key==='import-history');assert.equal(!!item,expected);if(level===7)assert.equal(mod.path,'/import-history');}});
 test('legacy route redirects and separate Interface Access History is retained',()=>{const router=read('../../router.jsx');assert.match(router,/path="\/history" element=\{<LegacyRedirect to="\/import-history"/);assert.match(router,/path="\/interface-access-history"/);assert.match(router,/path="\/import-history"[\s\S]*?<ImportHistoryPage\s*\//);});

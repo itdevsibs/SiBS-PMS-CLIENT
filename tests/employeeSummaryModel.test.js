@@ -1,15 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {SUMMARY_VIEWS,SUMMARY_SORTS,manilaMonth,periodParams,formatSummaryMetric,validateSummaryResponse,reportError} from './employeeSummaryModel.js';
-import {createEmployeeKpiApi} from '../../lib/axios/employeeKpiApiContract.js';
-import {getAllowedModules,canAccessDashboardPath,hasPermissionForUser,PERMISSIONS} from '../../config/accessControl.js';
+import {SUMMARY_VIEWS,SUMMARY_SORTS,manilaMonth,periodParams,formatSummaryMetric,validateSummaryResponse,reportError} from '../src/pages/employeeKpi/employeeSummaryModel.js';
+import {createEmployeeKpiApi} from '../src/lib/axios/employeeKpiApiContract.js';
+import {getAllowedModules,canAccessDashboardPath,hasPermissionForUser,PERMISSIONS} from '../src/config/accessControl.js';
 const path='/employee-kpi/summary';
 const perm=PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI;
 const fixture=()=>({success:true,period:{month:'2026-10'},officialPublicationAllowed:false,status:'PROVISIONAL_DYNAMIC_REPORT',data:{employees:[{sibsId:'1',metrics:{handledCalls:0,efficiencyRatio:null,expectedEmails:-607.04},issues:[]}],taskOrders:['TO10'],pagination:{page:1,pageSize:25,total:1,totalPages:1}}});
 test('verified role sessions see KPI; incentives stay privileged',()=>{
  for(const level of [0,1,2,3,4,5,6,7,8,9,10,11])for(const tokenType of ['admin','employee',undefined]){
-   const u={adminAccess:level,tokenType};const allowed=tokenType==='admin'&&[5,7,8,9].includes(level);
+   const u={adminAccess:level,tokenType};const allowed=tokenType==='admin'&&[5,6,7,8,9].includes(level);
    assert.equal(hasPermissionForUser(u,perm),allowed);assert.equal(canAccessDashboardPath(u,path),allowed);
    const g=getAllowedModules(u).find(x=>x.key==='employee-kpi-management');assert.equal(!!g,allowed);
    if(g)assert.deepEqual(g.submodules.map(x=>x.path),([5,8].includes(level)?['/employee-kpi/report']:['/employee-kpi/report','/employee-kpi/incentives']));assert.equal(canAccessDashboardPath(u,'/employee-kpi'),false);

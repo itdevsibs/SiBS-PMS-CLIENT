@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   getSkillOptions,
   shouldShowPhilippinesQuickCategory,
-} from './kpiFiltersConfig.js';
+} from '../src/config/kpiFiltersConfig.js';
 
 const CATEGORY = '__SEASIA_PHILIPPINES__';
 const skillsByCountry = {

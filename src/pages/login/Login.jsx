@@ -384,7 +384,7 @@ const Login = () => {
         ? authUser.accessibleInterfaces
         : [];
 
-      if (userAccessibleInterfaces.length > 0) {
+      if (userAccessibleInterfaces.length > 0 && Number(authUser.adminAccess ?? authUser.admin_access) !== 6) {
         setLoginStatus("idle");
         setInterfaceChoiceData({
           authUser,

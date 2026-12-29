@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getAttendanceEmployeeName, getAttendanceEmployeeInitials } from './attendanceSheetEmployeeName.js';
+import { getAttendanceEmployeeName, getAttendanceEmployeeInitials } from '../src/pages/attendanceSheet/attendanceSheetEmployeeName.js';
 
 test('accountName is never substituted for an absent employee name', () => {
   assert.equal(getAttendanceEmployeeName({ employeeUid: '1397', accountName: 'US Visa', status: 'Absent' }, 'US Visa'), '—');

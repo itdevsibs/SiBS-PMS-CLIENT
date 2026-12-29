@@ -7,7 +7,7 @@ import {
   toggleSkillCategory,
   toggleIndividualSkill,
   toggleAllSkillItems,
-} from './skillCategorySelection.js';
+} from '../src/components/common/filters/skillCategorySelection.js';
 
 const categories = [
   'All English', 'English NIV', 'English IV', 'English ACS',
