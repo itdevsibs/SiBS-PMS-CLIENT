@@ -74,3 +74,14 @@ export function formatWfmImportCoverage(fromDate, toDate) {
   return `${fromMonth} ${from.day}, ${from.year} – ${toMonth} ${to.day}, ${to.year}`;
 }
 
+export function getMonthDateBounds(monthKey) {
+  const [year, monthNumber] = String(monthKey || "")
+    .split("-")
+    .map(Number);
+  const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  return {
+    startDate: `${year}-${String(monthNumber).padStart(2, "0")}-01`,
+    endDate: `${year}-${String(monthNumber).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`,
+  };
+}
+

@@ -1,8 +1,8 @@
 // API helpers for PMS KPI dashboards backed by canonical PMS data.
 import api from "./api-template";
 
-export async function getCallKpis(params = {}) {
-  const response = await api.get("/kpis/calls", { params });
+export async function getCallKpis(params = {}, config = {}) {
+  const response = await api.get("/kpis/calls", { ...config, params });
   return response;
 }
 
@@ -18,8 +18,8 @@ export async function getCallSkills({ onlySkillStatistics = false, onlyProfiles 
   return response?.data || response;
 }
 
-export async function getEmailKpis(params = {}) {
-  const response = await api.get("/kpis/emails", { params });
+export async function getEmailKpis(params = {}, config = {}) {
+  const response = await api.get("/kpis/emails", { ...config, params });
   return response;
 }
 
@@ -28,8 +28,8 @@ export async function getEmailsReport(params = {}) {
   return response?.data || response;
 }
 
-export async function getQualityAuditKpis(params = {}) {
-  const response = await api.get("/kpis/quality-audit", { params });
+export async function getQualityAuditKpis(params = {}, config = {}) {
+  const response = await api.get("/kpis/quality-audit", { ...config, params });
   return response;
 }
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getAttendanceVerificationWarning } from './attendanceSheetStatus.js';
+import { getAttendanceVerificationWarning } from '../src/pages/attendanceSheet/attendanceSheetStatus.js';
 
 test('pending approvals and coverage review alone never trigger verification warnings',()=>{
   assert.equal(getAttendanceVerificationWarning({incomplete:false,pendingLeaveApproval:3,leaveCoverageReview:2}),null);

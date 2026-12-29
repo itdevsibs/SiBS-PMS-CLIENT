@@ -2,15 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
-import { getRawDataCardByImportProfileCode, getRawDataCards, getRawDataTitleFromCardId } from './wfm-raw-data-cards.js';
-import { getRepositoryToolsForLevel, getRepositoryReportTypeForUpload } from './wfm-import-repository-tools.js';
+import { getRawDataCardByImportProfileCode, getRawDataCards, getRawDataTitleFromCardId } from '../src/lib/wfm-raw-data-cards.js';
+import { getRepositoryToolsForLevel, getRepositoryReportTypeForUpload } from '../src/lib/wfm-import-repository-tools.js';
 const hooks=registerHooks({resolve(specifier,context,next){
   if(specifier==='@/lib/wfm-raw-data-cards')return {url:new URL('./wfm-raw-data-cards.js',import.meta.url).href,shortCircuit:true};
   if(specifier==='lucide-react')return {url:'data:text/javascript,export const AlertCircle=0,AlertTriangle=0,CheckCircle2=0,CloudUpload=0,FileSpreadsheet=0,ListPlus=0;',shortCircuit:true};
   if(specifier==='@/lib/axios/us-visa-imports')return {url:'data:text/javascript,export const uploadUsVisaImport=()=>{};',shortCircuit:true};
   return next(specifier,context);
 }});
-const {getBatchCategory,mapBatchToUpload,mapCalendarBatchToUpload,normalizeUploadsByCard}=await import('./wfm-import-utils.js');
+const {getBatchCategory,mapBatchToUpload,mapCalendarBatchToUpload,normalizeUploadsByCard}=await import('../src/lib/wfm-import-utils.js');
 hooks.deregister();
 const sources=['FUSECOM','FUSENET','HERODASH'];
 for(const type of ['CALL','CHAT']){

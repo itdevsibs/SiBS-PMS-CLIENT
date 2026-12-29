@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { getLedgerRoleOptions, getLedgerRoleFilter } from './employeeLedgerRoleFilter.js';
+import { getLedgerRoleOptions, getLedgerRoleFilter } from '../src/pages/employeeMasterData/employeeLedgerRoleFilter.js';
 
 test('Employee Ledger role filters follow TL, OM and WFM ceilings', () => {
   const options = access => getLedgerRoleOptions(access).map(([value]) => value);

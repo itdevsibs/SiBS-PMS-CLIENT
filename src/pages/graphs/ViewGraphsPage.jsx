@@ -43,7 +43,7 @@ import { getWowWeek, manilaToday, validateWowDates } from "@/components/common/f
 import DatePicker from "@/components/common/filters/DatePicker";
 import MultiSelectDropdown from "@/components/common/filters/MultiSelectDropdown";
 import SingleSelectDropdown from "@/components/common/filters/SingleSelectDropdown";
-import { PERMISSIONS } from "@/config/accessControl";
+import { PERMISSIONS, isBodSession } from "@/config/accessControl";
 import useDashboardPage from "@/hooks/useDashboardPage";
 import {
   getCallKpis,
@@ -287,7 +287,7 @@ export default function ViewGraphsPage() {
   const requestedSection = (searchParams.get("section") || "").toLowerCase();
   const currentSection = ["calls", "emails", "qa", "occupancy"].includes(requestedSection)
     ? requestedSection
-    : "";
+    : (location.pathname === "/bod" && isBodSession(dashboard.authUser) ? "calls" : "");
   const isCallsOnly = currentSection === "calls";
   const isEmailsOnly = currentSection === "emails";
   const isQaOnly = currentSection === "qa";
@@ -639,7 +639,7 @@ export default function ViewGraphsPage() {
       if (showCalls) {
         const callParams = {...buildRequestParams(filters),taskOrderVersionId:selectedVersion};
         promises.push(
-          getCallKpis(callParams)
+          getCallKpis(callParams,{signal:weekAbort.signal})
             .then((res) => {
               if (weekAbort.signal.aborted) return;
               setKpiResponse(res);
@@ -661,7 +661,7 @@ export default function ViewGraphsPage() {
       if (showEmails) {
         const emailParams = {...buildEmailRequestParams(filters),taskOrderVersionId:selectedVersion};
         promises.push(
-          getEmailKpis(emailParams)
+          getEmailKpis(emailParams,{signal:weekAbort.signal})
             .then((res) => {
               if (weekAbort.signal.aborted) return;
               setEmailKpiResponse(res);
@@ -687,7 +687,7 @@ export default function ViewGraphsPage() {
       if (showQa) {
         const qualityAuditParams = buildQualityAuditRequestParams(filters);
         promises.push(
-          getQualityAuditKpis(qualityAuditParams)
+          getQualityAuditKpis(qualityAuditParams,{signal:weekAbort.signal})
             .then((res) => {
               if (weekAbort.signal.aborted) return;
               setQualityAuditKpiResponse(res);

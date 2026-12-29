@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatAttendanceTime, formatAttendanceDuration, getAttendancePunctuality } from './attendanceSheetTime.js';
+import { formatAttendanceTime, formatAttendanceDuration, getAttendancePunctuality } from '../src/pages/attendanceSheet/attendanceSheetTime.js';
 
 const ended = new Date('2026-12-08T11:00:00Z'); // 7 PM Manila
 const row = (overrides = {}) => ({

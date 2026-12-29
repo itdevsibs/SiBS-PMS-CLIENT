@@ -849,7 +849,7 @@ function LineChart({
                           aria-label={`${item.label} ${metric}: ${formatPercent(numericValue)}`}
                         >
                           {/* Value inside bar */}
-                          {(
+                          {hasData && numericValue !== null ? (
                             <span
                               className={`pointer-events-none absolute left-1/2 z-10 -translate-x-1/2 whitespace-nowrap ${isSubmodule ? "text-[8.5px] sm:text-[9px] font-semibold" : "text-[8px] sm:text-[8.5px] 2xl:text-[9px] font-medium"} tracking-tight transition-all duration-200 group-hover/bar:-translate-y-0.5 sibs-graph-number-in ${
                                 heightPercent > 10
@@ -864,11 +864,11 @@ function LineChart({
                                 animationDelay: `${Math.min(periodIndex * 80 + barIndex * 40, 650)}ms`,
                               }}
                             >
-                              {numericValue === null ? "--" : numericValue >= 100 || numericValue.toFixed(1) === "100.0"
+                              {numericValue >= 100 || numericValue.toFixed(1) === "100.0"
                                 ? "100%"
                                 : `${numericValue.toFixed(1)}%`}
                             </span>
-                          )}
+                          ) : null}
 
                           {/* Hover Tooltip Modal */}
                           <div
@@ -1241,6 +1241,18 @@ export default function CallKpiDashboard({
   const series = Array.isArray(data?.series)
     ? data.series
     : [];
+  const resolvedSeries = series.length ? series : data?.data?.series || [];
+  const queueSeries = queueUnavailable
+    ? resolvedSeries.map((item) => ({
+        ...item,
+        callsOffered: null,
+        callsHandled: null,
+        handledWithinSla: null,
+        answerRatePct: null,
+        serviceLevelPct: null,
+        interactionCount: 0,
+      }))
+    : resolvedSeries;
 
   const targets = data?.targets || {
     serviceLevelPct: 90,
@@ -1488,7 +1500,7 @@ export default function CallKpiDashboard({
             }
           >
             <VolumeChart
-              series={queueUnavailable ? [] : series.length ? series : data?.data?.series || []}
+              series={queueSeries}
               period={currentPeriod}
               hideLegend={true}
               isSubmodule={isSubmodule}
@@ -1534,7 +1546,7 @@ export default function CallKpiDashboard({
             }
           >
             <LineChart
-              series={queueUnavailable ? [] : series.length ? series : data?.data?.series || []}
+              series={queueSeries}
               target={
                 targets.serviceLevelPct ??
                 data?.data?.targets?.serviceLevelPct

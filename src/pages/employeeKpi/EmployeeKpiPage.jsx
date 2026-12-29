@@ -32,7 +32,7 @@ function KpiSkeletonRows({daily,pageSize}) {
   </tr>);
 }
 
-function EmployeeKpiReport({management=false,operationsManager=false}) {
+function EmployeeKpiReport({management=false,operationsManager=false,readOnly=false}) {
   const [selectedEmployee,setSelectedEmployee]=useState(null);
   const [monthlyMonth,setMonth]=useState(manilaMonth);
   const [mode,setMode]=useState('MONTHLY');
@@ -92,7 +92,7 @@ function EmployeeKpiReport({management=false,operationsManager=false}) {
   function reload(){setRefreshError('');setRevision(v=>v+1);}
   async function recalculate(){
     setConfirmRefresh(false);
-    if(management||refreshRef.current||loading||refreshing)return;
+    if(readOnly||management||refreshRef.current||loading||refreshing)return;
     const controller=new AbortController();refreshRef.current=controller;
     setRefreshing(true);setResult(null);setRefreshError('');
     try{
@@ -112,7 +112,7 @@ function EmployeeKpiReport({management=false,operationsManager=false}) {
   const openDetail=row=>setSelectedEmployee({sibsId:row.sibsId,requestKey,month,management,date:reportDate,calculatedAt:report?.cache?.calculatedAt??null});
   const options=[...new Set([...taskOrders,...(taskOrder==='ALL'?[]:[taskOrder])])];
   return <>
-    <EmployeeReportFilterBar search={{draft:draftSearch,value:search,onDraft:setDraftSearch,onCommit:commitSearch,disabled:refreshing}} onReload={reload} onRecalculate={management?undefined:()=>setConfirmRefresh(true)} busy={loading||refreshing} reloading={loading||refreshing}>
+    <EmployeeReportFilterBar search={{draft:draftSearch,value:search,onDraft:setDraftSearch,onCommit:commitSearch,disabled:refreshing}} onReload={reload} onRecalculate={readOnly||management?undefined:()=>setConfirmRefresh(true)} busy={loading||refreshing} reloading={loading||refreshing}>
       <PeriodSelector mode={mode} date={date} month={monthlyMonth} onMode={selectMode} onDate={selectDate} onMonth={selectMonth} disabled={refreshing}/>
       {operationsManager&&<ReportDropdown label="Team Leader" value={teamLeader} onChange={v=>{setTeamLeader(v);setTaskOrder('ALL');resetPage();}} options={[['ALL','All managed teams'],...[...new Set([...teamOptions,...(teamLeader==='ALL'?[]:[teamLeader])])].map(uid=>[uid,teamNames[uid]?`${teamNames[uid]} · ${uid}`:`TL · ${uid}`])]} disabled={refreshing} className="w-full sm:w-[150px]"/>}
       <ReportDropdown label="Task Order" value={taskOrder} onChange={v=>{setTaskOrder(v);resetPage();}} options={[["ALL","All Task Orders"],...options.map(to=>[to,to])]} disabled={refreshing} className="w-full sm:w-[140px]"/>
@@ -186,7 +186,7 @@ export default function EmployeeKpiPage({managementHome=false,operationalKind=nu
   const identity=JSON.stringify([user?.sibsId??user?.sibs_id??user?.employeeCode??user?.username??user?.id??user?.email,user?.adminAccess??user?.admin_access,user?.chosenInterface]);
   return <section className="font-jakarta flex h-screen max-h-[100dvh] min-h-screen overflow-hidden bg-[#eef3f7] text-sibs-primary-1">
     <AdminSidebar isMobileOpen={dashboard.isMobileSidebarOpen} modules={dashboard.modules} onLogoutClick={()=>dashboard.setShowLogoutModal(true)} onMobileClose={()=>dashboard.setIsMobileSidebarOpen(false)} userName={dashboard.userName} userRole={user?.email||dashboard.roleLabel}/>
-    <div className="flex min-w-0 flex-1 flex-col overflow-hidden"><AppHeader title={operationalKind?OPERATIONAL_REPORT_TITLES[operationalKind]:managementHome?(access===5?"Operations Performance":"Team Performance"):"Employee KPI"} subtitle="Performance Management System" userName={dashboard.userName} onMenuClick={()=>dashboard.setIsMobileSidebarOpen(true)} onLogoutClick={()=>dashboard.setShowLogoutModal(true)}/><main className="sibs-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2.5 py-3 sm:px-4 lg:px-5">{operationalKind&&management?<ManagementOperationalReport key={`${identity}:${operationalKind}`} kind={operationalKind} operationsManager={access===5}/>:<EmployeeKpiReport key={identity} management={management} operationsManager={access===5}/>}</main></div>
+    <div className="flex min-w-0 flex-1 flex-col overflow-hidden"><AppHeader title={operationalKind?OPERATIONAL_REPORT_TITLES[operationalKind]:managementHome?(access===5?"Operations Performance":"Team Performance"):"Employee KPI"} subtitle="Performance Management System" userName={dashboard.userName} onMenuClick={()=>dashboard.setIsMobileSidebarOpen(true)} onLogoutClick={()=>dashboard.setShowLogoutModal(true)}/><main className="sibs-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2.5 py-3 sm:px-4 lg:px-5">{operationalKind&&management?<ManagementOperationalReport key={`${identity}:${operationalKind}`} kind={operationalKind} operationsManager={access===5}/>:<EmployeeKpiReport key={identity} management={management} operationsManager={access===5} readOnly={access===6}/>}</main></div>
     <ConfirmationModal isOpen={dashboard.showLogoutModal} title="Confirm logout" message="Are you sure you want to logout?" cancelText="Cancel" confirmText="Logout" tone="neutral" onCancel={()=>dashboard.setShowLogoutModal(false)} onConfirm={dashboard.handleLogout}/><LoadingModal isOpen={dashboard.isLoggingOut} title="Logging out" message="Please wait while we end your session."/>
   </section>;
 }

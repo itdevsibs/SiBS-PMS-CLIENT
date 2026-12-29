@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {KPI_COMPONENTS,KPI_SORTS,validateKpiResponse,formatKpiActual,formatKpiTarget,formatKpiPoints,formatKpiTotal,kpiReportError} from './employeeKpiModel.js';
-import {createEmployeeKpiApi} from '../../lib/axios/employeeKpiApiContract.js';
-import {getAllowedModules,canAccessDashboardPath} from '../../config/accessControl.js';
+import {KPI_COMPONENTS,KPI_SORTS,validateKpiResponse,formatKpiActual,formatKpiTarget,formatKpiPoints,formatKpiTotal,kpiReportError} from '../src/pages/employeeKpi/employeeKpiModel.js';
+import {createEmployeeKpiApi} from '../src/lib/axios/employeeKpiApiContract.js';
+import {getAllowedModules,canAccessDashboardPath} from '../src/config/accessControl.js';
 const config={weights:{quality:25,documentedAht:15,efficiency:20,attendance:20,tardiness:20},targets:{qualityRatio:.85,documentedAhtSeconds:360,efficiencyRatio:.85,attendanceRatio:.97},thresholds:{verySatisfactory:90,satisfactory:85}};
 const actuals={qaScoreRatio:.9908,documentedAhtSeconds:317.43,efficiencyRatio:.3969090414,attendanceRatio:1,tardinessSeconds:0,scheduledSeconds:604800,handledCalls:292,qaAuditCount:10};
 function row(status='REFERENCE_ONLY'){
@@ -21,7 +21,7 @@ test('empty roster without configuration and page beyond last are allowed',()=>{
 test('reject wrong period, publication, invalid pagination, wrong ranking basis and duplicate employees',()=>{for(const edit of [f=>f.period.month='2026-11',f=>f.officialPublicationAllowed=true,f=>f.data.pagination.totalPages=2,f=>f.data.rankingBasis='FILTERED',f=>{f.data.employees.push(f.data.employees[0]);f.data.pagination.total=2;}]){const f=fixture();edit(f);assert.throws(()=>validateKpiResponse(f,'2026-10'));}});
 test('reject official scores, reference rank, missing components, incompatible weights and nonnumeric values',()=>{for(const edit of [r=>r.officialScore=90,r=>r.provisionalRank=1,r=>delete r.components.quality,r=>r.components.quality.maxPoints=24,r=>r.actuals.qaScoreRatio='99',r=>r.components.quality.points=Infinity,r=>r.components.quality.reason='SECRET'&& (r.components.quality.status='BAD')]){const f=fixture();edit(f.data.employees[0]);assert.throws(()=>validateKpiResponse(f,'2026-10'));}});
 test('KPI request uses existing authenticated transport, strict query and cancellation',async()=>{const calls=[];const f=fixture();const api=createEmployeeKpiApi({get:async(...args)=>{calls.push(args);return {data:f};}});const signal=new AbortController().signal,params={year:2026,month:10,sortBy:'totalPoints',sortDir:'desc',page:1,pageSize:25,taskOrder:'ALL',search:''};assert.equal(await api.fetchEmployeeKpi(params,signal),f);assert.deepEqual(calls,[['/kpis/us-visa/employee-kpi',{signal,timeout:180000,skipCacheBust:true,params}]]);});
-test('management KPI access is separate from incentives; no parent route',()=>{for(let level=0;level<=11;level++)for(const tokenType of ['admin','employee',undefined]){const u={adminAccess:level,tokenType};const allowed=tokenType==='admin'&&[5,7,8,9].includes(level);const incentives=tokenType==='admin'&&[7,9].includes(level);for(const path of ['/employee-kpi/summary','/employee-kpi/report'])assert.equal(canAccessDashboardPath(u,path),allowed);const g=getAllowedModules(u).find(x=>x.key==='employee-kpi-management');assert.equal(!!g,allowed);if(g)assert.deepEqual(g.submodules.map(x=>x.path),incentives?['/employee-kpi/report','/employee-kpi/incentives']:['/employee-kpi/report']);assert.equal(canAccessDashboardPath(u,'/employee-kpi'),false);assert.equal(canAccessDashboardPath(u,'/employee-kpi/incentives'),incentives);}});
+test('management KPI access is separate from incentives; no parent route',()=>{for(let level=0;level<=11;level++)for(const tokenType of ['admin','employee',undefined]){const u={adminAccess:level,tokenType};const allowed=tokenType==='admin'&&[5,6,7,8,9].includes(level);const incentives=tokenType==='admin'&&[6,7,9].includes(level);for(const path of ['/employee-kpi/summary','/employee-kpi/report'])assert.equal(canAccessDashboardPath(u,path),allowed);const g=getAllowedModules(u).find(x=>x.key==='employee-kpi-management');assert.equal(!!g,allowed);if(g)assert.deepEqual(g.submodules.map(x=>x.path),incentives?['/employee-kpi/report','/employee-kpi/incentives']:['/employee-kpi/report']);assert.equal(canAccessDashboardPath(u,'/employee-kpi'),false);assert.equal(canAccessDashboardPath(u,'/employee-kpi/incentives'),incentives);}});
 test('page uses protected route, cancels requests, displays backend classification and points, never persists data (static)',()=>{const router=readFileSync(new URL('../../router.jsx',import.meta.url),'utf8');assert.match(router,/path="\/employee-kpi\/report"[\s\S]*?<Protected permission=\{PERMISSIONS\.VIEW_US_VISA_EMPLOYEE_KPI\}>\s*<EmployeeKpiPage/);const p=readFileSync(new URL('./EmployeeKpiPage.jsx',import.meta.url),'utf8');for(const text of ['controller.abort()','if(!active)return','result?.key===requestKey','onConfirm={recalculate}','row.referenceClassification','row.availableWeight','availablePointsLabel(row)','row.totalPoints','component.points','data?.configuration'])assert.ok(p.includes(text),text);assert.doesNotMatch(p,/localStorage|sessionStorage|\.reduce\(/);assert.match(p,/key=\{identity\}/);});
 test('errors are sanitized and distinguish authorization and cache invalidation',()=>{assert.match(kpiReportError({response:{status:403}}),/do not have access/);assert.match(kpiReportError({response:{status:409}}),/Source data changed/);assert.equal(kpiReportError(new Error('secret')),'Unable to retrieve Employee KPI. Retry the request.');});
 
@@ -79,12 +79,13 @@ test('canonical EOD routes share WFM pages while occupancy remains employee-scop
   const element=kind==='occupancy'?'\\s*<OperationalReport kind="occupancy">\\s*<OccupancyPage\\s*/>\\s*</OperationalReport>':'\\s*<'+page+'\\s*/>';
   const route=router.match(new RegExp('path="'+path+'"\\s+element=\\{\\(\\s*<Protected permission=\\{PERMISSIONS\\.(\\w+)\\}>'+element));
   assert.ok(route,`Missing scoped router element for ${path}`);
-  assert.equal(route[1],'VIEW_US_VISA_OPERATIONAL_REPORT',path);
+  assert.equal(route[1],kind==='occupancy'?'VIEW_US_VISA_OCCUPANCY_TRACKING':'VIEW_US_VISA_OPERATIONAL_REPORT',path);
   for(const level of [5,8,6,7,9,10]){
    const user={adminAccess:level,tokenType:'admin',assignedAccounts:[]};
-   assert.equal(canAccessDashboardPath(user,path),true,`${level}: ${path}`);
+   const allowed=!(kind==='occupancy'&&level===6);
+   assert.equal(canAccessDashboardPath(user,path),allowed,`${level}: ${path}`);
    const links=getAllowedModules(user).flatMap(m=>m.submodules||[m]);
-   assert.equal(links.find(m=>m.path===path)?.permission,route[1],`${level}: ${path}`);
+   assert.equal(links.find(m=>m.path===path)?.permission,allowed?route[1]:undefined,`${level}: ${path}`);
   }
   for(const level of [0,1,2,3,4,11]) assert.equal(canAccessDashboardPath({adminAccess:level,tokenType:'employee'},path),false,path);
  }

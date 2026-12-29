@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { manilaToday,getWowWeek,getWowWeekOptions,validateWowDates } from './wowReportingWeeks.js';
-import { PERIOD_OPTIONS } from '../../../config/kpiFiltersConfig.js';
-import { getProgressiveWeeklyWindows,weeklyBucket } from '../../../pages/graphs/progressiveWeeklyKpis.js';
+import { manilaToday,getWowWeek,getWowWeekOptions,validateWowDates } from '../src/components/common/filters/wowReportingWeeks.js';
+import { PERIOD_OPTIONS } from '../src/config/kpiFiltersConfig.js';
+import { getProgressiveWeeklyWindows,weeklyBucket } from '../src/pages/graphs/progressiveWeeklyKpis.js';
 
 test('WoW has exactly Weekly and Custom Daily',()=>assert.deepEqual(PERIOD_OPTIONS,[{value:'weekly',label:'Weekly'},{value:'custom',label:'Custom Daily'}]));
 test('Manila midnight selects the new Sunday even when UTC is still Saturday',()=>{

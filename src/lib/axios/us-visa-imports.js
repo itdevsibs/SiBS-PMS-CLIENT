@@ -215,6 +215,16 @@ export async function getUsVisaImportCalendarDay(params = {}) {
   return response.data;
 }
 
+export async function getUsVisaImportCalendarRange(params = {}) {
+  const response = await api.get("/us-visa/imports/calendar/range", { params });
+  return response.data;
+}
+
+export async function getUsVisaProductionCoverage(params = {}) {
+  const response = await api.get("/us-visa/imports/production-coverage", { params });
+  return response.data;
+}
+
 export async function getUsVisaImportConfig() {
   const response = await api.get("/us-visa/imports/config");
   return response.data;

@@ -20,6 +20,8 @@ export const PERMISSIONS = Object.freeze({
   VIEW_TEAM_PERFORMANCE: "VIEW_TEAM_PERFORMANCE",
   VIEW_OPERATIONS_PERFORMANCE: "VIEW_OPERATIONS_PERFORMANCE",
   VIEW_WOW_REPORT: "VIEW_WOW_REPORT",
+  VIEW_AI_WOW_REPORT: "VIEW_AI_WOW_REPORT",
+  VIEW_US_VISA_OCCUPANCY_TRACKING: "VIEW_US_VISA_OCCUPANCY_TRACKING",
   VIEW_US_VISA_OPERATIONAL_REPORT: "VIEW_US_VISA_OPERATIONAL_REPORT",
   WFM_IMPORT_DATA: "WFM_IMPORT_DATA",
   WFM_IMPORT_REPOSITORY: "WFM_IMPORT_REPOSITORY",
@@ -101,6 +103,7 @@ const PERMISSION_RULES = Object.freeze({
     access: [ACCESS.OM],
   },
   [PERMISSIONS.VIEW_US_VISA_OPERATIONAL_REPORT]: { access: [ACCESS.OM, ACCESS.TL, ACCESS.BOD, ACCESS.SUPER_ADMIN, ACCESS.WFM, ACCESS.SOM] },
+  [PERMISSIONS.VIEW_US_VISA_OCCUPANCY_TRACKING]: { access: [ACCESS.OM, ACCESS.TL, ACCESS.SUPER_ADMIN, ACCESS.WFM, ACCESS.SOM] },
   [PERMISSIONS.VIEW_WOW_REPORT]: {
     access: [
       ACCESS.BOD,
@@ -373,7 +376,7 @@ export const DASHBOARD_MODULES = Object.freeze([
         name: "Occupancy",
         iconKey: "users",
         path: "/occupancy",
-        permission: PERMISSIONS.VIEW_US_VISA_OPERATIONAL_REPORT,
+        permission: PERMISSIONS.VIEW_US_VISA_OCCUPANCY_TRACKING,
       },
       {
         key: "attendance-sheet",
@@ -446,35 +449,35 @@ export const DASHBOARD_MODULES = Object.freeze([
         name: "WoW Report",
         iconKey: "bar-chart",
         path: "/ai-report/view-graphs",
-        permission: PERMISSIONS.VIEW_WOW_REPORT,
+        permission: PERMISSIONS.VIEW_AI_WOW_REPORT,
         submodules: [
           {
             name: "Calls",
             key: "calls",
             iconKey: "phone-call",
             path: "/ai-report/view-graphs?section=calls",
-            permission: PERMISSIONS.VIEW_WOW_REPORT,
+            permission: PERMISSIONS.VIEW_AI_WOW_REPORT,
           },
           {
             name: "Emails",
             key: "emails",
             iconKey: "mail",
             path: "/ai-report/view-graphs?section=emails",
-            permission: PERMISSIONS.VIEW_WOW_REPORT,
+            permission: PERMISSIONS.VIEW_AI_WOW_REPORT,
           },
           {
             name: "QA",
             key: "qa",
             iconKey: "clipboard-check",
             path: "/ai-report/view-graphs?section=qa",
-            permission: PERMISSIONS.VIEW_WOW_REPORT,
+            permission: PERMISSIONS.VIEW_AI_WOW_REPORT,
           },
           {
             name: "Occupancy & HC",
             key: "occupancy",
             iconKey: "users",
             path: "/ai-report/view-graphs?section=occupancy",
-            permission: PERMISSIONS.VIEW_WOW_REPORT,
+            permission: PERMISSIONS.VIEW_AI_WOW_REPORT,
           },
         ],
       },
@@ -554,9 +557,10 @@ const ROUTE_PERMISSION_RULES = Object.freeze([
   { paths: ["/tl"], permission: PERMISSIONS.VIEW_TEAM_PERFORMANCE },
   { paths: ["/om"], permission: PERMISSIONS.VIEW_OPERATIONS_PERFORMANCE },
   {
-    paths: ["/bod", "/som", "/view-graphs", "/ai-report/view-graphs"],
+    paths: ["/bod", "/som", "/view-graphs"],
     permission: PERMISSIONS.VIEW_WOW_REPORT,
   },
+  { paths: ["/ai-report/view-graphs"], permission: PERMISSIONS.VIEW_AI_WOW_REPORT },
   { paths: ["/import-data"], permission: PERMISSIONS.WFM_IMPORT_DATA },
   {
     paths: ["/import-repository"],
@@ -576,7 +580,8 @@ const ROUTE_PERMISSION_RULES = Object.freeze([
     paths: ["/employee-master-data", "/ai-report/employee-master-data"],
     permission: PERMISSIONS.VIEW_EMPLOYEE_LEDGER,
   },
-  { paths: ["/occupancy", "/eod-report/calls", "/eod-report/emails", "/eod-report/chats", "/calls-report", "/chat-reports"], permission: PERMISSIONS.VIEW_US_VISA_OPERATIONAL_REPORT },
+  { paths: ["/occupancy"], permission: PERMISSIONS.VIEW_US_VISA_OCCUPANCY_TRACKING },
+  { paths: ["/eod-report/calls", "/eod-report/emails", "/eod-report/chats", "/calls-report", "/chat-reports"], permission: PERMISSIONS.VIEW_US_VISA_OPERATIONAL_REPORT },
   {
     paths: ["/ai-report/occupancy"],
     permission: PERMISSIONS.VIEW_OCCUPANCY,
@@ -630,7 +635,19 @@ function normalizeRoleName(value) {
   return ROLE_LABELS[role] ? role : "";
 }
 
+export function isBodSession(user) {
+  const claim = user?.adminAccess ?? user?.admin_access;
+  return user?.tokenType === "admin" && (typeof claim === "number" || (typeof claim === "string" && /^\d+$/.test(claim))) && Number(claim) === ACCESS.BOD;
+}
+
+// BOD has no access to the deferred AI interfaces or prototype FrontSteps reports.
+export function isBodDeferredPath(pathname) {
+  const path = String(pathname || "").split(/[?#]/)[0].toLowerCase();
+  return /^\/(?:ai-report|frontsteps)(?:\/|$)/.test(path);
+}
+
 export function getUserAdminAccess(user) {
+  if (isBodSession(user)) return ACCESS.BOD;
   // If user explicitly selected an interface on login
   const chosen = String(user?.chosenInterface || "").toLowerCase();
   if (chosen.includes("front") || chosen.includes("frontstep")) {
@@ -673,6 +690,7 @@ export function getUserAdminAccess(user) {
 }
 
 export function resolveUserRole(user) {
+  if (isBodSession(user)) return "bod";
   const chosen = String(user?.chosenInterface || "").toLowerCase();
   if (chosen.includes("front") || chosen.includes("frontstep")) {
     return "frontsteps";
@@ -755,6 +773,13 @@ export function normalizeDashboardPath(path) {
 
 export function hasPermissionForUser(user, permission) {
   if (!permission || !user) return false;
+  // BOD is a reporting role, not a union of independently selected interfaces.
+  if (Number(user.adminAccess ?? user.admin_access) === ACCESS.BOD) {
+    return isBodSession(user) && [PERMISSIONS.VIEW_WOW_REPORT, PERMISSIONS.VIEW_US_VISA_OPERATIONAL_REPORT, PERMISSIONS.VIEW_US_VISA_EMPLOYEE_KPI, PERMISSIONS.VIEW_US_VISA_EMPLOYEE_INCENTIVES].includes(permission);
+  }
+
+  // Preserve the original WoW permission for non-BOD AI users.
+  if (permission === PERMISSIONS.VIEW_AI_WOW_REPORT) return hasPermissionForUser(user, PERMISSIONS.VIEW_WOW_REPORT);
 
   // If user selected Front Steps Account interface, grant frontsteps permission
   const chosen = String(user?.chosenInterface || "").toLowerCase();
@@ -771,7 +796,7 @@ export function hasPermissionForUser(user, permission) {
       !chosen.includes("front") && user.tokenType === "admin";
   }
 
-  if (permission === PERMISSIONS.VIEW_US_VISA_OPERATIONAL_REPORT && [ACCESS.OM, ACCESS.TL].includes(getUserAdminAccess(user))) return user.tokenType === "admin" && !chosen.includes("front");
+  if ([PERMISSIONS.VIEW_US_VISA_OPERATIONAL_REPORT, PERMISSIONS.VIEW_US_VISA_OCCUPANCY_TRACKING].includes(permission) && [ACCESS.OM, ACCESS.TL].includes(getUserAdminAccess(user))) return user.tokenType === "admin" && !chosen.includes("front");
   if ([ACCESS.OM, ACCESS.TL].includes(getUserAdminAccess(user)) && [PERMISSIONS.WFM_TASK_ORDER_LEDGER, PERMISSIONS.WFM_STAFFING_CALENDAR, PERMISSIONS.VIEW_EMPLOYEE_LEDGER, PERMISSIONS.VIEW_ATTENDANCE_SHEET].includes(permission)) return user.tokenType === "admin";
   if ([ACCESS.OM, ACCESS.TL].includes(getUserAdminAccess(user)) && [PERMISSIONS.VIEW_WOW_REPORT, PERMISSIONS.VIEW_OCCUPANCY, PERMISSIONS.VIEW_CALLS_REPORT, PERMISSIONS.VIEW_CHAT_REPORT].includes(permission)) return false;
   const rule = PERMISSION_RULES[permission];
@@ -815,7 +840,8 @@ function filterSubmodules(submodules, user) {
 export function getAllowedModules(user) {
   if (!user) return [];
 
-  return DASHBOARD_MODULES.map((module) => {
+  const definitions = isBodSession(user) ? DASHBOARD_MODULES.filter(module => module.key !== "ai-report") : DASHBOARD_MODULES;
+  return definitions.map((module) => {
     if (module.permission && !hasPermissionForUser(user, module.permission)) return null;
     // If the module has submodules, filter them by permission (including nested submodules)
     if (Array.isArray(module.submodules) && module.submodules.length > 0) {
@@ -841,6 +867,7 @@ export function getAllowedModules(user) {
 
 export function canAccessDashboardPath(user, pathname) {
   if (!user) return false;
+  if (isBodSession(user) && isBodDeferredPath(pathname)) return false;
 
   const cleanPath =
     String(pathname || "")
